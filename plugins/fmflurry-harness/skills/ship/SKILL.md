@@ -114,6 +114,11 @@ Check the mode with `agent-harness autonomy status`. The rules behind both modes
    permissions), and the stack cop when it applies. If `angular-cop` is installed, dispatch to that agent for Angular/TS. Otherwise dispatch to `cop` when that agent is installed (it loads the `angular-cop` skill). If `dotnet-cop` is installed, dispatch to that agent for .NET. Otherwise dispatch to `cop` when that agent is installed (it loads the `dotnet-cop` skill). If neither cop agent is installed, the main agent loads the matching skill and reviews inline.
    `database-reviewer` when SQL changed. Verify each finding against the code and drop the ones you cannot confirm.
    Record each verdict with `agent-harness goal review code pass|fail` and `agent-harness goal review security pass|fail`.
+   The stack cop (or `code-reviewer` when no cop skill fits the stack) is the Pre-PR gate of the `git-workflow` skill:
+   once its confirmed Important findings are fixed, record it with
+   `agent-harness cop-gate mark --verdict approve --base <base>` on the final HEAD, after the visual report commit.
+   The PR-create hook refuses `gh pr create` without that fresh record, and refuses a line-ending rewrite
+   (`agent-harness cop-gate eol --base <base>`) unless it is waived.
    Every confirmed Important finding is a blocker: fix it locally, re-run the local checks, then review again on the
    new diff. Nit and Pre-existing findings do not block. The tag rules are in the code-reviewer agent (Finding tags).
    Before each fix round pipe the confirmed findings (`<reviewer>:<path>` or `ci:<check>`, one per line) to
@@ -126,6 +131,10 @@ Check the mode with `agent-harness autonomy status`. The rules behind both modes
 7. **Push and open the PR.** If `git-specialist` is installed, dispatch to that agent to push the branch and open the PR, ready (not draft), with the
    body sections `## Content`, `## QA tests`, `## Locked decisions`, `## Non-blocking follow-ups`, and `## Visual report`.
    Put every assumption under `## Locked decisions`. Run `agent-harness pr-report-check --body-file` on the body file.
+   Exception to "ready": when the change could not be built or run locally, mark it with
+   `agent-harness cop-gate mark ... --unverified "<what and why>"`, open the PR as a draft with a
+   `Not verified locally: <what and why>` line in the body, and escalate: an unverified change is never merged by `/ship`.
+   On Azure DevOps, a pull request reference in the title or body is `!<n>`; `#<n>` links a work item.
    Then `agent-harness goal pr <n>` and `agent-harness goal sha <sha>`. Right
    after `gh pr create`, post the review summary comment in the format of
    [review-format.md](references/review-format.md). It is an audit trail for a human. It is not a GitHub status, and

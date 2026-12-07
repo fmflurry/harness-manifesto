@@ -2,6 +2,10 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.6.0] - 2026-12-07
+
+- A pull request opens only after a cop review of the full branch diff. `/cop-review <base>` reviews `git diff <base>...HEAD`; the caller fixes the Important findings and records the verdict with `agent-harness cop-gate mark --verdict approve|block --base <base>`. `pr-visual-report.sh` runs the new `cop-review-gate.sh` on `gh pr create` / `new` and `az repos pr create`, and denies a create without a record for HEAD and the PR base, a `block` verdict without a `Waiver:` line under `## Cop review`, a line-ending rewrite (`git diff --numstat` against `--ignore-cr-at-eol`) without an EOL waiver, and a change marked `--unverified` that is not a draft with a `Not verified locally:` line. On Azure DevOps it denies `PR #<n>` in a title or body (`!<n>` links a pull request). `pr-report-check` runs the same checks except the draft flag. `agent-harness cop-gate eol` lists rewritten files and warns when `.gitattributes` has no eol policy. `FMFLURRY_COP_GATE=off` turns the gate off. `angular-cop` flags templates of zoneless or OnPush components that read non-signal state (reactive-form getters, fields set in async callbacks, observables without `async`).
+
 ## [0.5.0] - 2026-11-18
 
 - `ship-merge` no longer stops at a check GitHub Actions refused to start because the account is out of budget (its annotation says the payments failed or the spending limit was reached). That job tested nothing, so the merge accepts it once the goal records a passing code review and a passing security review of the exact head. It then warns, merges, posts a "Merged without CI" comment on the PR, and sets `ci_budget` on the goal. Any other failing or pending check still blocks. The ship skill no longer escalates on that refusal, and the outcome report must say CI did not run.

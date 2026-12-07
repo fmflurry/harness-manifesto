@@ -51,6 +51,11 @@ When the .NET diff touches domain files — paths under `**/*.Domain/**`, `**/Do
 5. Load `AGENTS.md` from repo root if it exists.
 6. Execute the pipeline (steps 1-7 in the skill / agent prompt).
 7. Emit the single markdown report. No preamble. No epilogue.
+8. Always run the diff hygiene check, even with `--no-tools`: `agent-harness cop-gate eol --base <target>`. A listed file is a line-ending rewrite (🔴 Important [format]); a missing `.gitattributes` eol policy is a 🟡 Nit.
+
+## Pre-PR gate
+
+`/cop-review` is the mandatory review before any PR is opened (see the Pre-PR gate of the `git-workflow` skill). Review the full branch diff against the PR base, never only the last commit. The reviewer stays read-only. The caller records the verdict for the exact HEAD with `agent-harness cop-gate mark --verdict approve|block --base <target> [--findings <n>] [--unverified "<what>"]`. The PR-create hook refuses a PR without that fresh record.
 
 ## Examples
 

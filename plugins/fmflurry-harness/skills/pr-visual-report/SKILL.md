@@ -64,4 +64,6 @@ agent-harness pr-report-check --body-file <body.md>
 
 Pass the body with `--body-file` or one quoted `--body` / `--description`. A command substitution in that argument is blocked. The hook reads the same rules and denies the command when the section is missing or incomplete. A title-only `gh pr edit` is left alone.
 
+The same hook and `pr-report-check` run the Pre-PR gate of the `git-workflow` skill: a create needs a cop review recorded for HEAD (`agent-harness cop-gate mark`), a waiver line for a `block` verdict or a line-ending rewrite, a draft and a `Not verified locally:` line for an unverified change, and `!<n>` instead of `PR #<n>` on Azure DevOps. Render the report before the cop review, so the review and its record cover the report commit.
+
 `pr-report-check` warns on stderr when `## Metrics` is missing, or when wall or active time is `n/a` or the table is partial. Tokens may be `n/a`. The warning does not fail the check. A checked Skip line does not warn.

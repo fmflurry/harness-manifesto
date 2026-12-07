@@ -131,7 +131,22 @@ When the task includes PR creation or inspection:
 - choose the base branch from the repository default branch when available, otherwise prefer `main`, then `master`
 - use a concise PR title aligned with the branch purpose and commit intent (conventional commit format)
 - include a short `## Summary` section in the PR body
-- Azure DevOps defaults: reviewers = group `PIXELS`; `--draft` is not supported by `az repos pr` (ignore the flag for Azure)
+- Azure DevOps defaults: reviewers = group `PIXELS`; a draft is `az repos pr create --draft true`
+- run the [Pre-PR gate](#pre-pr-gate) before every `gh pr create` and `az repos pr create`
+
+## Pre-PR gate
+
+A PR is opened only after a cop review of the full branch diff. This catches issues before CI runs and before a human reviews. Every path that opens a PR runs it: `/ship`, `ship-init` goals, `/pr`, `/create-pull-request`, `git-specialist`, and the `pr-visual-report` flow.
+
+1. **Review.** Run `/cop-review <base>` on `git diff <base>...HEAD`, the whole branch, not the last commit. The `cop` agent (or `angular-cop` / `dotnet-cop`) loads the stack skill. A stack with no cop skill gets `code-reviewer` on the same diff.
+2. **Fix.** Fix every confirmed Important finding, commit, and review again. A commit after the review needs a new review.
+3. **Record.** `agent-harness cop-gate mark --verdict approve|block --base <base> [--findings <n>]`. Add `--unverified "<what and why>"` when the change could not be built or run locally.
+4. **Waive, only when a finding stays.** A `block` verdict needs, in the PR body, a `## Cop review` section with one `Waiver: <finding> - <reason>` line per remaining finding. The human owner decides a waiver; the agent never waives on its own in an interactive run.
+5. **Line endings.** `agent-harness cop-gate eol --base <base>` compares `git diff --numstat` with `git diff --ignore-cr-at-eol --numstat`. A file listed there was rewritten CRLF↔LF: restore its endings, or waive it with `Waiver: EOL <file> - <reason>`. A repository without a `.gitattributes` eol policy gets a warning.
+6. **Not verified locally.** A change that could not be built or run locally (a registry 401, a missing SDK, a service down) is opened as a draft: `gh pr create --draft`, `az repos pr create --draft true`. Its body has a line `Not verified locally: <what and why>`.
+7. **Azure DevOps references.** In a title or body, `#<n>` links a work item and `!<n>` links a pull request. Write `PR !38770`, never `PR #38770`. Work items keep `#<n>` (`AB#<n>` on GitHub).
+
+The `pr-visual-report.sh` hook enforces steps 3 to 7 on `gh pr create` / `new` and `az repos pr create` (step 7 also on `az repos pr update`), and `agent-harness pr-report-check` runs the same checks except the draft flag. The hook cannot tell whether a review really ran: the marker records the caller's verdict for the exact HEAD and base. `FMFLURRY_COP_GATE=off` in the harness environment turns the gate off.
 
 ## Output Expectations
 

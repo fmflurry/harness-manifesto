@@ -31,6 +31,8 @@ Tier is T1 (low), T2, or T3 (sensitive). It comes from blast radius, protected p
 
 When the project has `docs/memory` (project memory is on unless `FMFLURRY_MEMORY=off`), run `agent-harness memory-lint` and fix every finding before opening the PR. State `mémoire : màj` in the body when memory docs changed, or `mémoire : aucun changement` when they did not. `pr-report-check` and the hook refuse a body without that line, or a dead or stale memory doc.
 
+Before creating the PR, run the Pre-PR gate of the `git-workflow` skill: `/cop-review <base>` on the full branch diff, fix the Important findings, and record the verdict with `agent-harness cop-gate mark --verdict approve|block --base <base>`. A remaining finding is waived in a `## Cop review` section (`Waiver: <finding> - <reason>`). A change that could not be built or run locally is opened as a draft with a `Not verified locally: <what and why>` line. On Azure DevOps a pull request is `!<n>`; `#<n>` links a work item. The hook refuses a create without a fresh record for HEAD, a line-ending rewrite without an EOL waiver, a non-draft unverified change, and `PR #<n>` on Azure DevOps.
+
 When the template file is absent, still include those sections. If a pull request already exists for the branch, update its body instead of opening a second one.
 
 For agent commits, include `## Commit provenance` in the PR body: list each commit SHA and its `Harness`, `Harness-SHA`, and `Session-Id` trailers, and update it after new commits so squash merges retain each origin. See `git-workflow` for the extraction command.
