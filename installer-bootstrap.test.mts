@@ -1329,6 +1329,7 @@ test("OpenCode local install syncs the repository config payload exactly", () =>
           "agent-harness/hooks/ship-stop-gate.sh",
           "agent-harness/hooks/kpi-emit.sh",
           "agent-harness/hooks/memory-lint.sh",
+          "agent-harness/hooks/cop-review-gate.sh",
           "agent-harness/hooks/goal-state.sh",
         ]) {
           delete installed[extra];
@@ -1340,7 +1341,7 @@ test("OpenCode local install syncs the repository config payload exactly", () =>
         `${payloadPath} must match the repository payload exactly`,
       );
     }
-    for (const hook of ["autonomy-context.sh", "autonomy-git-guard.sh", "pr-visual-report.sh", "ship-stop-gate.sh", "kpi-emit.sh", "memory-lint.sh", "goal-state.sh"]) {
+    for (const hook of ["autonomy-context.sh", "autonomy-git-guard.sh", "pr-visual-report.sh", "cop-review-gate.sh", "ship-stop-gate.sh", "kpi-emit.sh", "memory-lint.sh", "goal-state.sh"]) {
       assert.equal(
         readFileSync(join(installedRoot, "scripts/agent-harness/hooks", hook), "utf8"),
         readFileSync(join(repoRoot, ".claude/hooks", hook), "utf8"),

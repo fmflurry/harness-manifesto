@@ -54,12 +54,13 @@ const skipped = [
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-visual-report-'));
 spawnSync('git', ['init', '-q'], { cwd: fixture });
 
+// These cases test the visual report section; cop-review-gate.test.mjs covers the cop gate.
 function bash(file, args, { input, cwd, env } = {}) {
   return spawnSync('bash', [file, ...args], {
     encoding: 'utf8',
     input,
     cwd: cwd ?? fixture,
-    env: env ?? process.env,
+    env: { ...(env ?? process.env), FMFLURRY_COP_GATE: 'off' },
   });
 }
 
