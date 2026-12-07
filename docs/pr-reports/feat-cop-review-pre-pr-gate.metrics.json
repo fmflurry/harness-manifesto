@@ -1,0 +1,60 @@
+{
+  "feature": {
+    "repo": "fmflurry/settings-opencode",
+    "branch": "feat/cop-review-pre-pr-gate",
+    "pr": null
+  },
+  "prs": [],
+  "wall_ms": 2330000,
+  "active_ms": 1917000,
+  "idle_gap_min": 5,
+  "sessions": {
+    "cursor": 0,
+    "claude": 1,
+    "opencode": 0
+  },
+  "tools": [
+    {
+      "name": "Bash",
+      "count": 48
+    },
+    {
+      "name": "Edit",
+      "count": 45
+    },
+    {
+      "name": "Read",
+      "count": 12
+    }
+  ],
+  "skills": [],
+  "agents": [
+    {
+      "name": "main",
+      "calls": 105
+    }
+  ],
+  "tool_failures": 0,
+  "failure_tools": [],
+  "duration_ms": {
+    "n": 104,
+    "sum": 601700,
+    "mean": 5786,
+    "max": 180258
+  },
+  "guard_blocks": 0,
+  "guards": {},
+  "review_rounds": 0,
+  "fix_rounds": 0,
+  "tokens": null,
+  "tokens_known": 0,
+  "events": 209,
+  "first_ts": "2026-12-07T13:35:04Z",
+  "last_ts": "2026-12-07T14:13:54Z",
+  "partial": false,
+  "coverage": {
+    "collected": true,
+    "reason": null,
+    "warnings": []
+  }
+}
