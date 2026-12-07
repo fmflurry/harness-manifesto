@@ -156,7 +156,8 @@ cmd_eol() {
 }
 
 cmd_gate() {
-  local dir="" host="" op="" draft=0 base="" title="" body cop head ref files waivers eol_waivers refs pr_base
+  local dir="" host="" op="" draft=0 base="" title="" pr_head="" body cop head ref files waivers refs pr_base
+  local finding_waivers head_ref f missing
   while [ $# -gt 0 ]; do
     case "$1" in
       --dir) dir="${2:-}"; shift 2 ;;
@@ -165,6 +166,7 @@ cmd_gate() {
       --draft) draft="${2:-0}"; shift 2 ;;
       --base) base="${2:-}"; shift 2 ;;
       --title) title="${2:-}"; shift 2 ;;
+      --head) pr_head="${2:-}"; shift 2 ;;
       *) usage ;;
     esac
   done
@@ -193,13 +195,26 @@ cmd_gate() {
     fail "no cop review recorded for this checkout. Run /cop-review <base> on the full branch diff (git diff <base>...HEAD), fix the Important findings, then record it: agent-harness cop-gate mark --verdict approve|block --base <base>"
   elif [ "$M_HEAD" != "$head" ]; then
     fail "the cop review covers ${M_HEAD:0:12} but HEAD is ${head:0:12}; review the new commits and record the verdict again"
+  elif [ -n "$pr_head" ] && {
+      pr_head="${pr_head#refs/heads/}"
+      head_ref="$(git -C "$dir" rev-parse --verify --quiet "refs/heads/$pr_head^{commit}" 2>/dev/null \
+        || git -C "$dir" rev-parse --verify --quiet "refs/remotes/origin/$pr_head^{commit}" 2>/dev/null)"
+      [ "$head_ref" != "$head" ]
+    }; then
+    fail "the PR head $pr_head is not the reviewed HEAD of this checkout; run the PR command from that branch's checkout after its own cop review"
   else
     pr_base="${base#refs/heads/}"; pr_base="${pr_base#origin/}"
+    # A create without a base flag targets the remote default branch; a check without one trusts the record.
+    if [ -z "$pr_base" ] && [ "$op" = create ]; then
+      pr_base="$(resolve_base "$dir" "")" || pr_base=""
+      pr_base="${pr_base#origin/}"
+    fi
     if [ -n "$pr_base" ] && [ "$pr_base" != "$M_BASE" ]; then
       fail "the cop review was against $M_BASE but the PR targets $pr_base; review the full diff against $pr_base"
     fi
-    if [ "$M_VERDICT" = block ] && [ -z "$waivers" ]; then
-      fail "the cop review verdict is block (${M_FINDINGS:-?} finding(s)). Fix them and review again, or waive each one in the PR body under ## Cop review with a line 'Waiver: <finding> - <reason>'"
+    finding_waivers="$(printf '%s\n' "$waivers" | grep -Eiv '^(eol|line[- ]ending|crlf)' | grep -c . || true)"
+    if [ "$M_VERDICT" = block ] && [ "${finding_waivers:-0}" -lt "$(( ${M_FINDINGS:-0} > 0 ? ${M_FINDINGS:-0} : 1 ))" ]; then
+      fail "the cop review verdict is block (${M_FINDINGS:-?} finding(s), ${finding_waivers:-0} waived). Fix them and review again, or waive each one in the PR body under ## Cop review with a line 'Waiver: <finding> - <reason>'"
     fi
     if [ -n "$M_UNVERIFIED" ]; then
       if [ "$op" = create ] && [ "$draft" != 1 ]; then
@@ -210,14 +225,22 @@ cmd_gate() {
     fi
   fi
 
-  ref="$(resolve_base "$dir" "${base:-$M_BASE}")" || ref=""
+  ref="$(resolve_base "$dir" "${pr_base:-${base:-$M_BASE}}")" || ref=""
   if [ -n "$ref" ]; then
     eol_policy_ok "$dir" || warn "no .gitattributes line-ending policy in the repository"
-    files="$(eol_gap "$dir" "$ref")" || files=""
+    if ! files="$(eol_gap "$dir" "$ref")"; then
+      files=""
+      warn "no merge base with $ref; the line-ending check did not run"
+    fi
     if [ -n "$files" ]; then
-      eol_waivers="$(printf '%s\n' "$waivers" | grep -Ei 'eol|line[- ]ending|crlf' || true)"
-      [ -n "$eol_waivers" ] \
-        || fail "line-ending rewrite against $ref (restore the original endings, or waive it under ## Cop review with 'Waiver: EOL <file> - <reason>'): $(printf '%s' "$files" | tr '\n' ' ')"
+      # Each rewritten file needs its own EOL waiver line naming it.
+      missing=""
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        printf '%s\n' "$waivers" | grep -Ei '^(eol|line[- ]ending|crlf)' | grep -Fq -- "$f" || missing="$missing $f"
+      done <<<"$files"
+      [ -z "$missing" ] \
+        || fail "line-ending rewrite against $ref (restore the original endings, or waive each file under ## Cop review with 'Waiver: EOL <file> - <reason>'):$missing"
     fi
   else
     warn "cannot resolve the base branch; the line-ending check did not run"

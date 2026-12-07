@@ -51,6 +51,11 @@ const makeRepo = (t, { gitattributes = true } = {}) => {
   return dir;
 };
 
+// Without jq the hook exits 0 with no output, which would read as an allow.
+test('jq is available for the hook', () => {
+  assert.equal(spawnSync('jq', ['--version']).status, 0);
+});
+
 const hook = (dir, command) => {
   const r = spawnSync('bash', [visualHook], {
     cwd: dir,
@@ -103,7 +108,41 @@ test('a block verdict needs a waiver in the PR body', (t) => {
   mark(dir, '--verdict', 'block', '--base', 'master', '--findings', '2');
   assert.match(hook(dir, 'gh pr create --base master --body-file body.md') ?? '', /verdict is block \(2 finding/);
   writeBody(dir, '## Cop review\n\n- Waiver: signals.ts:12 - accepted by the owner until the form refactor');
+  assert.match(hook(dir, 'gh pr create --base master --body-file body.md') ?? '', /1 waived/);
+  writeBody(dir, '## Cop review\n\n- Waiver: signals.ts:12 - accepted by the owner until the form refactor\n- Waiver: form.html:3 - same refactor, tracked in the follow-ups');
   assert.equal(hook(dir, 'gh pr create --base master --body-file body.md'), null);
+});
+
+test('a create without a base flag is checked against the default branch', (t) => {
+  const dir = makeRepo(t);
+  git(dir, 'branch', 'develop', 'master');
+  mark(dir, '--verdict', 'approve', '--base', 'develop');
+  assert.match(hook(dir, 'gh pr create --body-file body.md') ?? '', /was against develop but the PR targets master/);
+  assert.match(hook(dir, 'gh pr create -Bmaster --body-file body.md') ?? '', /PR targets master/);
+  mark(dir, '--verdict', 'approve', '--base', 'master');
+  assert.equal(hook(dir, 'gh pr create --body-file body.md'), null);
+  assert.equal(hook(dir, 'gh pr create --base refs/heads/master --body-file body.md'), null);
+});
+
+test('a PR head that is not the reviewed HEAD is denied', (t) => {
+  const dir = makeRepo(t);
+  git(dir, 'branch', 'other', 'master');
+  mark(dir, '--verdict', 'approve', '--base', 'master');
+  assert.match(hook(dir, 'gh pr create --base master --head other --body-file body.md') ?? '', /PR head other is not the reviewed HEAD/);
+  assert.equal(hook(dir, 'gh pr create --base master --head feat/x --body-file body.md'), null);
+  assert.match(hook(dir, 'az repos pr create -s other -t master --title x --description-file body.md') ?? '', /PR head other/);
+});
+
+test('the gate fails closed when its script is missing next to the hook', (t) => {
+  const dir = makeRepo(t);
+  const hooksCopy = path.join(dir, 'hooks-copy');
+  fs.mkdirSync(hooksCopy);
+  for (const f of ['pr-visual-report.sh', 'goal-state.sh']) fs.copyFileSync(path.join(hooks, f), path.join(hooksCopy, f));
+  const r = spawnSync('bash', [path.join(hooksCopy, 'pr-visual-report.sh')], {
+    cwd: dir, encoding: 'utf8', env: env(dir),
+    input: JSON.stringify({ cwd: dir, tool_input: { command: 'gh pr create --base master --body-file body.md' } }),
+  });
+  assert.match(r.stdout, /cop-review-gate\.sh is missing/);
 });
 
 test('a line-ending rewrite is denied unless an EOL waiver is recorded', (t) => {
@@ -111,6 +150,10 @@ test('a line-ending rewrite is denied unless an EOL waiver is recorded', (t) => 
   fs.writeFileSync(path.join(dir, 'crlf.txt'), 'one\ntwo\nthree\n');
   git(dir, 'commit', '-qam', 'chore: rewrite endings');
   mark(dir, '--verdict', 'approve', '--base', 'master');
+  assert.match(hook(dir, 'gh pr create --base master --body-file body.md') ?? '', /line-ending rewrite.*crlf\.txt/);
+  writeBody(dir, '## Cop review\n\n- Waiver: geolocation module - unrelated to line endings');
+  assert.match(hook(dir, 'gh pr create --base master --body-file body.md') ?? '', /line-ending rewrite/);
+  writeBody(dir, '## Cop review\n\n- Waiver: EOL other.txt - the file moves to LF on purpose');
   assert.match(hook(dir, 'gh pr create --base master --body-file body.md') ?? '', /line-ending rewrite.*crlf\.txt/);
   writeBody(dir, '## Cop review\n\n- Waiver: EOL crlf.txt - the file moves to LF on purpose');
   assert.equal(hook(dir, 'gh pr create --base master --body-file body.md'), null);
@@ -195,6 +238,41 @@ test('FMFLURRY_COP_GATE=off turns the gate off', (t) => {
     input: report, encoding: 'utf8', env: { ...env(dir), FMFLURRY_COP_GATE: 'off' },
   });
   assert.equal(r.status, 0);
+});
+
+test('draft flags: gh --draft=false, -d, and az short flags are read per host', (t) => {
+  const dir = makeRepo(t);
+  mark(dir, '--verdict', 'approve', '--base', 'master', '--unverified', 'npm ci fails: Artifactory 401');
+  writeBody(dir, 'Not verified locally: build and tests, npm ci fails with Artifactory 401');
+  assert.match(hook(dir, 'gh pr create --draft=false --base master --body-file body.md') ?? '', /open the PR as a draft/);
+  assert.equal(hook(dir, 'gh pr create -d --base master --body-file body.md'), null);
+  assert.match(hook(dir, 'az repos pr create -t master --title x --description-file body.md --draft off') ?? '', /open the PR as a draft/);
+  assert.equal(hook(dir, 'az repos pr create -t master --title x --description-file body.md --draft TRUE'), null);
+  assert.match(hook(dir, 'az repos pr create -t develop --title x --description-file body.md --draft true') ?? '', /PR targets develop/);
+});
+
+test('az -d is the description, linted for #<n> pull request references', (t) => {
+  const dir = makeRepo(t);
+  mark(dir, '--verdict', 'approve', '--base', 'master');
+  const body = `${report}\n\nFollows PR #9`;
+  assert.match(hook(dir, `az repos pr create -t master --title x -d '${body}'`) ?? '', /PR #9/);
+});
+
+test('a title-only az update is linted', (t) => {
+  const dir = makeRepo(t);
+  assert.match(hook(dir, 'az repos pr update --id 9 --title "Revert PR #7"') ?? '', /PR #7/);
+  assert.equal(hook(dir, 'az repos pr update --id 9 --title "Revert PR !7"'), null);
+});
+
+test('agent-harness dispatches cop-gate', (t) => {
+  const dir = makeRepo(t);
+  const cli = path.join(repoRoot, 'scripts/agent-harness/agent-harness.sh');
+  const run = (...args) => spawnSync('bash', [cli, 'cop-gate', ...args], { cwd: dir, encoding: 'utf8', env: env(dir) });
+  assert.equal(run('status').status, 1);
+  assert.equal(run('mark', '--verdict', 'approve', '--base', 'master').status, 0);
+  const status = run('status');
+  assert.equal(status.status, 0, status.stderr);
+  assert.match(status.stdout, /verdict=approve/);
 });
 
 test('mark refuses an unknown verdict and a vague --unverified', (t) => {

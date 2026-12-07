@@ -64,10 +64,15 @@ memory_ok() {
 }
 
 cop_ok() {
-  local gate="${BASH_SOURCE[0]%/*}/cop-review-gate.sh" out
-  [ -f "$gate" ] || return 0
+  local gate="${BASH_SOURCE[0]%/*}/cop-review-gate.sh" out head="${PR_SOURCE:-${PR_HEAD:-}}"
+  if [ ! -f "$gate" ]; then
+    [ "${FMFLURRY_COP_GATE:-on}" = off ] && return 0
+    say "pr-visual-report: cop-review-gate.sh is missing next to this hook; reinstall the harness"
+    return 1
+  fi
+  [ "$CMD_DIR" = "${2:-}" ] || [ -z "${PR_HEAD:-}" ] || head=""
   out="$(printf '%s\n' "$1" | bash "$gate" gate --dir "$2" --host "${PR_HOST:-}" --op "${PR_OP:-check}" \
-    --draft "${PR_DRAFT:-0}" --base "${COP_BASE:-}" --title "${PR_TITLE:-}" 2>&1 >/dev/null)" && {
+    --draft "${PR_DRAFT:-0}" --base "${COP_BASE:-}" --title "${PR_TITLE:-}" --head "${head#*:}" 2>&1 >/dev/null)" && {
     [ -z "$out" ] || printf '%s\n' "$out" >&2
     return 0
   }
@@ -258,6 +263,7 @@ take_body_flags() {
   PAYLOAD=""
   PR_DRAFT=0
   PR_TITLE=""
+  PR_SOURCE=""
   COP_BASE=""
   while [ "$i" -lt "$#" ]; do
     a="${*:$((i + 1)):1}"
@@ -265,12 +271,15 @@ take_body_flags() {
       --base|-B)
         i=$((i + 1)); PR_PROVENANCE_BASE="${*:$((i + 1)):1}"; COP_BASE="$PR_PROVENANCE_BASE" ;;
       --base=*) PR_PROVENANCE_BASE="${a#*=}"; COP_BASE="$PR_PROVENANCE_BASE" ;;
+      -B?*) PR_PROVENANCE_BASE="${a#-B}"; COP_BASE="$PR_PROVENANCE_BASE" ;;
       --target-branch)
         i=$((i + 1)); COP_BASE="${*:$((i + 1)):1}" ;;
       --target-branch=*) COP_BASE="${a#*=}" ;;
       -t)
         i=$((i + 1))
         if [ "${PR_HOST:-}" = az ]; then COP_BASE="${*:$((i + 1)):1}"; else PR_TITLE="${*:$((i + 1)):1}"; fi ;;
+      -t?*)
+        if [ "${PR_HOST:-}" = az ]; then COP_BASE="${a#-t}"; else PR_TITLE="${a#-t}"; fi ;;
       --title)
         i=$((i + 1)); PR_TITLE="${*:$((i + 1)):1}" ;;
       --title=*) PR_TITLE="${a#*=}" ;;
@@ -279,16 +288,24 @@ take_body_flags() {
           # az: -d is --description.
           i=$((i + 1)); KIND=text; PAYLOAD="${*:$((i + 1)):1}"
         else
+          # A bare flag is a draft; a following boolean word sets it. Anything unknown is not a draft (fail closed).
           PR_DRAFT=1
-          case "${*:$((i + 2)):1}" in
-            true|True|yes) i=$((i + 1)) ;;
-            false|False|no) PR_DRAFT=0; i=$((i + 1)) ;;
+          case "$(printf '%s' "${*:$((i + 2)):1}" | tr '[:upper:]' '[:lower:]')" in
+            true|yes|on|y|1) i=$((i + 1)) ;;
+            false|no|off|n|0) PR_DRAFT=0; i=$((i + 1)) ;;
+            -*|'') ;;
+            *) [ "${PR_HOST:-}" = az ] && { PR_DRAFT=0; i=$((i + 1)); } ;;
           esac
         fi ;;
-      --draft=*) case "${a#*=}" in false|False|no|0) PR_DRAFT=0 ;; *) PR_DRAFT=1 ;; esac ;;
+      --draft=*)
+        case "$(printf '%s' "${a#*=}" | tr '[:upper:]' '[:lower:]')" in true|yes|on|y|1) PR_DRAFT=1 ;; *) PR_DRAFT=0 ;; esac ;;
       --head|-H)
         i=$((i + 1)); PR_HEAD="${*:$((i + 1)):1}" ;;
       --head=*) PR_HEAD="${a#*=}" ;;
+      -H?*) PR_HEAD="${a#-H}" ;;
+      --source-branch|-s)
+        if [ "${PR_HOST:-}" = az ]; then i=$((i + 1)); PR_SOURCE="${*:$((i + 1)):1}"; fi ;;
+      --source-branch=*) PR_SOURCE="${a#*=}" ;;
       --body-file|-F|--description-file)
         i=$((i + 1))
         a="${*:$((i + 1)):1}"
@@ -315,7 +332,11 @@ take_body_flags() {
     i=$((i + 1))
   done
   if [ -z "$KIND" ]; then
-    [ "$mode" = optional ] && return 0
+    # A title-only az update still gets the Azure DevOps reference lint.
+    if [ "$mode" = optional ]; then
+      [ -n "$PR_TITLE" ] && [ "${PR_HOST:-}" = az ] && { cop_ok "" "$CMD_DIR" || return 1; }
+      return 0
+    fi
     say "pr-visual-report: pass the PR body with --body-file or a single quoted --body (or --description)"
     return 1
   fi
