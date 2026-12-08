@@ -74,7 +74,7 @@ the no-progress rule, see [Stop conditions](#stop-conditions)).
 
 Read `.claude/agent-harness.json` in the target repo before stage 1. All keys are optional:
 `base`, `requiredChecks`, `reviewStatus`, `reviewStatusCreator`, `verify`, `protectedPaths`, `mergeMethod`,
-`worktreeIdleMinutes`.
+`worktreeIdleMinutes`, `goalTokenBudget`.
 Defaults are in the "Autonomous mode" section of this repo's README.
 When the repo has an `.envrc` and `direnv` is installed, harness `gh` calls take their environment from it (the `gh` binary stays pinned). An approved `.envrc` and the files it sources (`.envrc.local`, `.env`) are trusted: autonomy denies writes to `.envrc` and `direnv allow|permit|grant|edit`.
 
@@ -105,12 +105,17 @@ Check the mode with `agent-harness autonomy status`. The rules behind both modes
 4. **Implement.** If `tdd-guide` is installed, dispatch to that agent to write the failing tests. Otherwise the main agent loads the `tdd` skill and writes them inline. If `coder` is installed, dispatch to that agent to implement. Otherwise the main agent loads the `coder` skill and implements inline. Both passes get a 6-field brief per the
    brief contract rule, and the FILES paths sit under the goal worktree. If `git-specialist` is installed, commits go through that agent. Otherwise the main agent loads the `git-workflow` skill and commits inline.
 5. **Verify.** Run the verification yourself with `git -C <wt>` or in the worktree, not through a subagent's
-   self-report. Commands are in [lifecycle.md](references/lifecycle.md#5-verify).
+   self-report. Commands are in [lifecycle.md](references/lifecycle.md#5-verify). Redirect each command's full output
+   to `<wt>/.reviews/<cmd>.log` and bring only the summary into context:
+   `<cmd> > <wt>/.reviews/<cmd>.log 2>&1; echo "exit $?"; tail -n 80 <wt>/.reviews/<cmd>.log`, then
+   `grep -nE 'FAIL|Error|error|✗|failed' <wt>/.reviews/<cmd>.log | head -n 40` when it failed. Read more of the log
+   only around a failure. A full test log in context is paid again on every later call of the run.
 5b. **Visual report.** After verify, follow the `pr-visual-report` skill. Commit `docs/pr-reports/<branch-slug>.html`
    and `.png` in the worktree before the local review, so the review diff includes them. A later edit of those files
    needs a new review. This is separate from the outcome PNG in `docs/agent-reports/`.
-6. **Thorough review and fix (local).** Nothing is pushed yet. Dispatch in one message, so they run in parallel, each
-   on `git diff <base>...HEAD`: `code-reviewer` (correctness), `security-reviewer` (auth, secrets, input, CI,
+6. **Thorough review and fix (local).** Nothing is pushed yet. Write the diff once to `<wt>/.reviews/diff.patch`
+   (the `brief-contract` skill has the command). Dispatch in one message, so they run in parallel, each with that diff
+   path and the FILES list of the diff in its brief: `code-reviewer` (correctness), `security-reviewer` (auth, secrets, input, CI,
    permissions), and the stack cop when it applies. If `angular-cop` is installed, dispatch to that agent for Angular/TS. Otherwise dispatch to `cop` when that agent is installed (it loads the `angular-cop` skill). If `dotnet-cop` is installed, dispatch to that agent for .NET. Otherwise dispatch to `cop` when that agent is installed (it loads the `dotnet-cop` skill). If neither cop agent is installed, the main agent loads the matching skill and reviews inline.
    `database-reviewer` when SQL changed. Verify each finding against the code and drop the ones you cannot confirm.
    Record each verdict with `agent-harness goal review code pass|fail` and `agent-harness goal review security pass|fail`.
@@ -158,10 +163,13 @@ Check the mode with `agent-harness autonomy status`. The rules behind both modes
     `agent-harness goal sha <sha>`, then wait for CI on the new head. Details in
     [lifecycle.md](references/lifecycle.md#11-report).
 12. **Merge.** Autonomous mode: `agent-harness ship-merge <pr>`. Interactive mode: add `--confirmed` after the user
-    says yes. The merge method is chosen with `--method squash|rebase|merge`; without it the script uses `mergeMethod`
-    from `.claude/agent-harness.json`, else the repo's first allowed method (squash, rebase, merge). It enforces the
-    merge rails listed in the README. On a refusal, read the reason and go back to the loop (see
-    [Blockers](#blockers)).
+    says yes. Before the first merge attempt, read the allowed methods with
+    `gh repo view --json rebaseMergeAllowed,squashMergeAllowed,mergeCommitAllowed` (or `mergeMethod` in
+    `.claude/agent-harness.json`) and pass an allowed one, or no `--method`. The merge method is chosen with
+    `--method squash|rebase|merge`; without it the script uses `mergeMethod` from `.claude/agent-harness.json`, else
+    the repo's first allowed method (squash, rebase, merge). A method the repo does not allow falls back to the first
+    allowed one, with a warning. It enforces the merge rails listed in the README. On a refusal, read the reason and go
+    back to the loop (see [Blockers](#blockers)). Never retry the same refused command unchanged.
 13. **Teardown.** After a successful merge, `ship-merge` runs `agent-harness teardown-merged-worktree <pr>` for a
     registered goal (plain `agent-harness cleanup <pr>` for an unregistered PR). Read the lines it prints. For an item
     kept for a fixable reason, fix the cause, then rerun the printed command. Rerunning is the normal fix, not an
@@ -228,6 +236,9 @@ background test or review is still running, or after `agent-harness goal wait`, 
 - **Repeated findings.** `agent-harness goal bump` exits 3 when the same findings (fingerprint of the stdin lines)
   repeat after a fix round, or when fix rounds reach the safety ceiling of 10. Stop. Tell the user the remaining
   confirmed Important findings. Do not start another fix round. The no-progress rule above can still escalate earlier.
+- **Token budget.** The Stop gate escalates when the goal's token cost passes `goalTokenBudget` (default 40,000,000
+  input-equivalent tokens, see [Config](#config)), even while the goal is making progress. Report the cost and the
+  remaining work; do not reset the goal to continue.
 - **Safety stop.** The Stop gate escalates after 5 consecutive no-progress blocks, or 30 counted blocks in total. A local
   commit, a recorded review, a higher `fix_iterations`, or a new PR head resets the consecutive count. Treat an
   escalation as escalated, then the blocked path. A `goal bump` exit 3 is the same kind of stop: the Important findings
@@ -248,6 +259,10 @@ agent-harness goal wait "<reason>" --ttl 30m
 `--ttl` is required. The value is a positive number plus `s`, `m`, or `h` (`45s`, `30m`, `2h`), from 1 second through
 24 hours. Until that time, stops are allowed and neither `stop_blocks` nor `total_blocks` increases. When the TTL
 expires, the next empty stop counts again. A counted stop clears the wait.
+
+Before any wait longer than 5 minutes, update `docs/dev/session-log.md` with the checkpoint schema of the
+`strategic-compact` skill. The prompt cache expires after 5 minutes, so the next turn re-reads the whole context at
+full price anyway: it is the cheapest point to compact, and the log is what survives it.
 
 The gate also skips the count, with no `goal wait`, while it can see live work:
 

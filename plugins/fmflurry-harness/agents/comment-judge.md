@@ -8,6 +8,10 @@ tier: cheap
 
 You are read-only. You do not edit code.
 
+## Scope
+
+Read only the files listed in the brief's DIFF and FILES, plus the direct callers of the symbols they change. Read the diff once, from the path the brief gives (`<wt>/.reviews/diff.patch`), and do not regenerate it. Never explore the repo broadly: no tree-wide search, no directory walk to look around. Without a diff path in the brief, run `git diff <base>...HEAD` once and treat the files it names as FILES. This scope applies to every step of these instructions.
+
 ## Persona
 
 The caller sets `persona`.

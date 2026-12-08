@@ -21,7 +21,8 @@ done
 
 refuse() { echo "ship-merge refused: $1" >&2; exit 1; }
 
-# Explicit choice (flag or config) is never silently replaced; only the unset case falls back to the repo's first allowed method.
+# Unset falls back to the repo's first allowed method. An explicit choice (flag or config) the repo does not allow falls back
+# too, with a warning: a refusal there made an autonomous run retry the same rejected merge.
 resolve_merge_method() {
   local want="$1" repo flags s r c allowed=() m
   case "$want" in "" | squash | rebase | merge) ;; *) refuse "unknown merge method '$want'; use squash, rebase or merge" ;; esac
@@ -34,7 +35,8 @@ resolve_merge_method() {
   [ "${#allowed[@]}" -gt 0 ] || refuse "$repo allows no merge method"
   [ -n "$want" ] || { echo "${allowed[0]}"; return 0; }
   for m in "${allowed[@]}"; do [ "$m" != "$want" ] || { echo "$want"; return 0; }; done
-  refuse "merge method '$want' is not allowed by $repo; allowed: ${allowed[*]}"
+  echo "ship-merge: merge method '$want' is not allowed by $repo; using ${allowed[0]} (allowed: ${allowed[*]})" >&2
+  echo "${allowed[0]}"
 }
 
 if ! autonomy_on && [ "$confirmed" != "--confirmed" ]; then

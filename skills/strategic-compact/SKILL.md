@@ -89,6 +89,10 @@ At these boundaries, the agent should automatically:
 - Ensure a clean, resumable plan exists
 - Make the next steps explicit and minimal
 
+### Context above ~150k at a phase boundary
+
+Claude Code settings set `CLAUDE_CODE_AUTO_COMPACT_WINDOW=250000` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80`, so auto-compaction fires near 200k tokens on every model, including 1M-context models. At a phase boundary with context above about 150k, write the checkpoint (the schema below) before starting the next phase. The compaction that follows then loses nothing. Do not wait for the window to fill: on a 1M-context model, each call above 200k re-reads the whole context from cache.
+
 ---
 
 ## Autonomous Behavior by Phase
