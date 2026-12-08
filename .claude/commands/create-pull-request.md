@@ -76,6 +76,8 @@ If push fails on divergence, rebase against the target then retry with `--force-
 
 ## 3. Create the PR
 
+Run the Pre-PR gate of the `git-workflow` skill first: `/cop-review <target>` on the full branch diff, fix the Important findings, then `agent-harness cop-gate mark --verdict approve|block --base <target>`. The hook refuses the create command without a fresh record for HEAD. A change you could not build or run locally is a draft whose body says `Not verified locally: <what and why>`.
+
 ### github
 
 ```bash
@@ -85,7 +87,7 @@ gh pr create \
   --body  "<body>"
 ```
 
-Add `--draft` if the user asks for a draft.
+Add `--draft` if the user asks for a draft, or when the change was not verified locally.
 
 ### azure
 
@@ -100,6 +102,8 @@ az repos pr create \
   --reviewers     "PIXELS" \
   --output        json
 ```
+
+Add `--draft true` when the change was not verified locally. In the title and description, a pull request is `!<n>` (`#<n>` links a work item); the hook refuses `PR #<n>`.
 
 If the Azure CLI prompts for org/project, set them via `az devops configure --defaults organization=<url> project=<name>` or pass `--organization` / `--project` explicitly.
 

@@ -66,7 +66,13 @@ Pre-merge review. Compares HEAD vs `origin/<target>`. Minimal-API-first, SoT-awa
 7. If !--no-tools:
      - dotnet build --nologo -clp:ErrorsOnly (the solution if one exists, else the relevant project(s) — fail fast)
      - dotnet format --verify-no-changes (capture exit code)
+7b. Diff hygiene (always, even with --no-tools):
+     - agent-harness cop-gate eol --base <target>   (else compare `git diff --numstat base HEAD`
+       with `git diff --ignore-cr-at-eol --numstat base HEAD`). A file whose counts differ is a
+       line-ending rewrite: 🔴 Important [format], unless the PR is about line endings.
+     - No `.gitattributes` eol policy (`eol=`, `text=auto`, `-text`): 🟡 Nit [risk].
 8. Aggregate findings -> render via output-format.md
+9. The caller records the verdict for the PR gate: agent-harness cop-gate mark --verdict approve|block --base <target>
 ```
 
 ## Tags

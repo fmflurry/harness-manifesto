@@ -3,6 +3,7 @@
 # Check mode: pr-visual-report.sh --check [--body-file path]
 # Hook mode reads the PreToolUse JSON on stdin. Allow prints nothing. Deny prints hook JSON.
 # A docs typo or a version bump only may pass with a checked Skip line and a reason.
+# A PR create (and --check) also needs a fresh cop review of HEAD: see cop-review-gate.sh.
 set -f
 VISUAL_ALLOW_RELATIVE=0
 # shellcheck source=goal-state.sh
@@ -59,6 +60,23 @@ memory_ok() {
   [ -f "$lint" ] || return 0
   out="$(printf '%s\n' "$1" | bash "$lint" --body - "$2" 2>&1 >/dev/null)" && return 0
   say "$(printf '%s\n' "$out" | grep -v 'warning:' | head -n 5)"
+  return 1
+}
+
+cop_ok() {
+  local gate="${BASH_SOURCE[0]%/*}/cop-review-gate.sh" out head="${PR_SOURCE:-${PR_HEAD:-}}"
+  if [ ! -f "$gate" ]; then
+    [ "${FMFLURRY_COP_GATE:-on}" = off ] && return 0
+    say "pr-visual-report: cop-review-gate.sh is missing next to this hook; reinstall the harness"
+    return 1
+  fi
+  [ "$CMD_DIR" = "${2:-}" ] || [ -z "${PR_HEAD:-}" ] || head=""
+  out="$(printf '%s\n' "$1" | bash "$gate" gate --dir "$2" --host "${PR_HOST:-}" --op "${PR_OP:-check}" \
+    --draft "${PR_DRAFT:-0}" --base "${COP_BASE:-}" --title "${PR_TITLE:-}" --head "${head#*:}" 2>&1 >/dev/null)" && {
+    [ -z "$out" ] || printf '%s\n' "$out" >&2
+    return 0
+  }
+  say "$(printf '%s\n' "$out" | grep -v '^warning:' | head -n 8)"
   return 1
 }
 
@@ -243,15 +261,51 @@ take_body_flags() {
   PR_HEAD=""
   KIND=""
   PAYLOAD=""
+  PR_DRAFT=0
+  PR_TITLE=""
+  PR_SOURCE=""
+  COP_BASE=""
   while [ "$i" -lt "$#" ]; do
     a="${*:$((i + 1)):1}"
     case "$a" in
       --base|-B)
-        i=$((i + 1)); PR_PROVENANCE_BASE="${*:$((i + 1)):1}" ;;
-      --base=*) PR_PROVENANCE_BASE="${a#*=}" ;;
+        i=$((i + 1)); PR_PROVENANCE_BASE="${*:$((i + 1)):1}"; COP_BASE="$PR_PROVENANCE_BASE" ;;
+      --base=*) PR_PROVENANCE_BASE="${a#*=}"; COP_BASE="$PR_PROVENANCE_BASE" ;;
+      -B?*) PR_PROVENANCE_BASE="${a#-B}"; COP_BASE="$PR_PROVENANCE_BASE" ;;
+      --target-branch)
+        i=$((i + 1)); COP_BASE="${*:$((i + 1)):1}" ;;
+      --target-branch=*) COP_BASE="${a#*=}" ;;
+      -t)
+        i=$((i + 1))
+        if [ "${PR_HOST:-}" = az ]; then COP_BASE="${*:$((i + 1)):1}"; else PR_TITLE="${*:$((i + 1)):1}"; fi ;;
+      -t?*)
+        if [ "${PR_HOST:-}" = az ]; then COP_BASE="${a#-t}"; else PR_TITLE="${a#-t}"; fi ;;
+      --title)
+        i=$((i + 1)); PR_TITLE="${*:$((i + 1)):1}" ;;
+      --title=*) PR_TITLE="${a#*=}" ;;
+      --draft|-d)
+        if [ "$a" = -d ] && [ "${PR_HOST:-}" = az ]; then
+          # az: -d is --description.
+          i=$((i + 1)); KIND=text; PAYLOAD="${*:$((i + 1)):1}"
+        else
+          # A bare flag is a draft; a following boolean word sets it. Anything unknown is not a draft (fail closed).
+          PR_DRAFT=1
+          case "$(printf '%s' "${*:$((i + 2)):1}" | tr '[:upper:]' '[:lower:]')" in
+            true|yes|on|y|1) i=$((i + 1)) ;;
+            false|no|off|n|0) PR_DRAFT=0; i=$((i + 1)) ;;
+            -*|'') ;;
+            *) [ "${PR_HOST:-}" = az ] && { PR_DRAFT=0; i=$((i + 1)); } ;;
+          esac
+        fi ;;
+      --draft=*)
+        case "$(printf '%s' "${a#*=}" | tr '[:upper:]' '[:lower:]')" in true|yes|on|y|1) PR_DRAFT=1 ;; *) PR_DRAFT=0 ;; esac ;;
       --head|-H)
         i=$((i + 1)); PR_HEAD="${*:$((i + 1)):1}" ;;
       --head=*) PR_HEAD="${a#*=}" ;;
+      -H?*) PR_HEAD="${a#-H}" ;;
+      --source-branch|-s)
+        if [ "${PR_HOST:-}" = az ]; then i=$((i + 1)); PR_SOURCE="${*:$((i + 1)):1}"; fi ;;
+      --source-branch=*) PR_SOURCE="${a#*=}" ;;
       --body-file|-F|--description-file)
         i=$((i + 1))
         a="${*:$((i + 1)):1}"
@@ -278,7 +332,11 @@ take_body_flags() {
     i=$((i + 1))
   done
   if [ -z "$KIND" ]; then
-    [ "$mode" = optional ] && return 0
+    # A title-only az update still gets the Azure DevOps reference lint.
+    if [ "$mode" = optional ]; then
+      [ -n "$PR_TITLE" ] && [ "${PR_HOST:-}" = az ] && { cop_ok "" "$CMD_DIR" || return 1; }
+      return 0
+    fi
     say "pr-visual-report: pass the PR body with --body-file or a single quoted --body (or --description)"
     return 1
   fi
@@ -294,6 +352,7 @@ take_body_flags() {
   visual_ok "$BODY" || return 1
   memory_ok "$BODY" "$check_dir" || return 1
   provenance_ok "$BODY" "$check_dir" || return 1
+  cop_ok "$BODY" "$check_dir" || return 1
   metrics_warn "$BODY"
 }
 
@@ -374,10 +433,12 @@ inspect() {
           case "${TOKENS[$((SKIP_AT + 1))]:-}" in create | new | edit) REACHED=$((REACHED + 1)) ;; esac
           case "${TOKENS[$((SKIP_AT + 1))]:-}" in
             create|new)
+              PR_HOST=gh PR_OP=create
               args_until_sep $((SKIP_AT + 2))
               take_body_flags required ${ARGS[@]+"${ARGS[@]}"} || return 1
               ;;
             edit)
+              PR_HOST=gh PR_OP=edit
               args_until_sep $((SKIP_AT + 2))
               take_body_flags optional ${ARGS[@]+"${ARGS[@]}"} || return 1
               ;;
@@ -396,10 +457,12 @@ inspect() {
         if [ "${TOKENS[$SKIP_AT]:-}" = "repos" ] && [ "${TOKENS[$((SKIP_AT + 1))]:-}" = "pr" ]; then
           case "${TOKENS[$((SKIP_AT + 2))]:-}" in
             create)
+              PR_HOST=az PR_OP=create
               args_until_sep $((SKIP_AT + 3))
               take_body_flags required ${ARGS[@]+"${ARGS[@]}"} || return 1
               ;;
             update)
+              PR_HOST=az PR_OP=update
               args_until_sep $((SKIP_AT + 3))
               take_body_flags optional ${ARGS[@]+"${ARGS[@]}"} || return 1
               ;;
@@ -449,7 +512,8 @@ if [ "${1:-}" = "--check" ]; then
       exit 2
       ;;
   esac
-  if visual_ok "$BODY" && memory_ok "$BODY" "$HOOK_CWD" && provenance_ok "$BODY" "$HOOK_CWD"; then
+  if visual_ok "$BODY" && memory_ok "$BODY" "$HOOK_CWD" && provenance_ok "$BODY" "$HOOK_CWD" \
+    && PR_OP=check cop_ok "$BODY" "$HOOK_CWD"; then
     metrics_warn "$BODY"
     exit 0
   fi

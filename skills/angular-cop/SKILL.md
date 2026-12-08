@@ -59,7 +59,13 @@ Pre-merge review. Compares HEAD vs `origin/<target>`. Angular-aware. Project-awa
 7. If !--no-tools:
      - npm run lint -- --quiet (or eslint --quiet) on changed files
      - npx tsc --noEmit (full project; abort early on first 50 errors)
+7b. Diff hygiene (always, even with --no-tools):
+     - agent-harness cop-gate eol --base <target>   (else compare `git diff --numstat base HEAD`
+       with `git diff --ignore-cr-at-eol --numstat base HEAD`). A file whose counts differ is a
+       line-ending rewrite: 🔴 Important [format], unless the PR is about line endings.
+     - No `.gitattributes` eol policy (`eol=`, `text=auto`, `-text`): 🟡 Nit [risk].
 8. Aggregate findings -> render via output-format.md
+9. The caller records the verdict for the PR gate: agent-harness cop-gate mark --verdict approve|block --base <target>
 ```
 
 ## Tags
@@ -79,7 +85,7 @@ Pre-merge review. Compares HEAD vs `origin/<target>`. Angular-aware. Project-awa
 
 - [[angular-cop-enforcement]] — BLOCK vs WARN tag checklist (load always)
 - [[angular-cop-enforcement-tooling]] — ESLint flat config + architecture plugins for app repos
-- [[angular-cop-signals]] — Angular signals, change detection, OnPush, computed, no-method-in-template
+- [[angular-cop-signals]] — Angular signals, change detection, OnPush, zoneless template state, computed, no-method-in-template
 - [[angular-cop-rxjs]] — RxJS hygiene, takeUntilDestroyed, async pipe, leak patterns
 - [[angular-cop-clean-architecture]] — facade / use-case / port / adapter / store boundaries
 - [[angular-cop-flurryx]] — flurryx-specific rules (decorator order, keyed stores, no manual Record updates)

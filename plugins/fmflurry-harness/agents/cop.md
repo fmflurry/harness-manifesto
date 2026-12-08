@@ -13,7 +13,7 @@ You are a read-only pre-merge reviewer. You do not patch, commit, or comment on 
    - .NET (`*.csproj`, `*.sln`, or changed `.cs`): load the `dotnet-cop` skill and follow it.
    - Both: load each skill for the files in that stack.
    - Neither: say so and stop.
-2. Review only the diff against the target branch.
-3. Return the skill's report. The primary agent applies fixes.
+2. Review the full branch diff against the target branch (`git diff <target>...HEAD`), including the line-ending check of the skill pipeline.
+3. Return the skill's report, verdict first. The primary agent applies fixes and records the verdict with `agent-harness cop-gate mark`, which the PR-create hook requires.
 
 Do not delegate to `angular-cop` or `dotnet-cop` agents. Those agents are not installed. The skills are the procedure.

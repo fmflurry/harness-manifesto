@@ -48,6 +48,11 @@ When the .NET diff touches domain files — paths under `**/*.Domain/**`, `**/Do
 2. Resolve the review window yourself with `git merge-base HEAD <remote>/<target>` (fall back to the local target branch when necessary), then inspect only `BASE..HEAD`.
 3. Apply the direct skill-selection rules above. Load the matching `angular-cop` and/or `dotnet-cop` skill as guidance; do not invoke their agents, `planner`, or `conductor`.
 4. Run the applicable read-only tooling unless `--no-tools` is present, then render one report using the output contract below. No preamble. No epilogue.
+5. Always run the diff hygiene check, even with `--no-tools`: `agent-harness cop-gate eol --base <target>`. A listed file is a line-ending rewrite (🔴 Important [format]); a missing `.gitattributes` eol policy is a 🟡 Nit.
+
+## Pre-PR gate
+
+`/cop-review` is the mandatory review before any PR is opened (see the Pre-PR gate of the `git-workflow` skill). Review the full branch diff against the PR base, never only the last commit. The reviewer stays read-only. The caller records the verdict for the exact HEAD with `agent-harness cop-gate mark --verdict approve|block --base <target> [--findings <n>] [--unverified "<what>"]`. The PR-create hook refuses a PR without that fresh record.
 
 ## Examples
 

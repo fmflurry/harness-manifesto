@@ -11,6 +11,8 @@ TMP="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$TMP"' EXIT
 FX="$TMP/fx"; mkdir -p "$FX" "$TMP/state" "$TMP/proj/.claude" "$TMP/home"
 # Per-user harness state (such as --repo goal markers) must never land in the caller's real home.
 export HOME="$TMP/home"
+# The PR body fixtures here test the visual report, memory and provenance checks; cop-review-gate.test.mjs covers the cop gate.
+export FMFLURRY_COP_GATE=off
 pass=0; failn=0
 ok() { pass=$((pass + 1)); }
 bad() { failn=$((failn + 1)); echo "FAIL: $*"; }
