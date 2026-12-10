@@ -554,7 +554,7 @@ test('admin-only events stay partial and render N/A instead of a confirmed zero'
   assert.equal(report.partial, true);
   assert.equal(report.coverage.collected, false);
   assert.equal(report.coverage.reason, 'no session events for branch');
-  assert.deepEqual(report.sessions, { cursor: null, claude: null, opencode: null });
+  assert.deepEqual(report.sessions, { cursor: null, claude: null, opencode: null, agy: null });
   assert.equal(report.tool_failures, null);
   assert.equal(report.review_rounds, 1);
   const md = formatMetricsMarkdown(report);
@@ -574,9 +574,9 @@ test('a tool call on the feature branch reports real host counts', () => {
   assert.equal(report.partial, false);
   assert.equal(report.coverage.collected, true);
   assert.equal(report.coverage.reason, null);
-  assert.deepEqual(report.sessions, { cursor: 1, claude: 0, opencode: 0 });
+  assert.deepEqual(report.sessions, { cursor: 1, claude: 0, opencode: 0, agy: 0 });
   const md = formatMetricsMarkdown(report);
-  assert.match(md, /\| Sessions \| cursor 1, claude 0, opencode 0 \|/);
+  assert.match(md, /\| Sessions \| cursor 1, claude 0, opencode 0, agy 0 \|/);
   assert.match(md, /Status: complete/);
   assert.doesNotMatch(md, /\| Sessions \| N\/A \|/);
 });
@@ -600,7 +600,7 @@ test('a missing log, disabled capture, a missing jq, an empty selection, and bad
   const missingReport = JSON.parse(missing.stdout);
   assert.equal(missingReport.partial, true);
   assert.equal(missingReport.coverage.reason, 'log missing');
-  assert.deepEqual(missingReport.sessions, { cursor: null, claude: null, opencode: null });
+  assert.deepEqual(missingReport.sessions, { cursor: null, claude: null, opencode: null, agy: null });
   assert.match(formatMetricsMarkdown(missingReport), /\| Sessions \| N\/A \|/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-cov-'));

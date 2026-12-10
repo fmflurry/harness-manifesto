@@ -26,7 +26,7 @@ test('feature report sums one branch and drops secrets', () => {
   assert.equal(report.wall_ms, 21 * 60 * 1000);
   assert.equal(report.active_ms, 7 * 60 * 1000);
   assert.equal(report.idle_gap_min, 5);
-  assert.deepEqual(report.sessions, { cursor: 2, claude: 1, opencode: 1 });
+  assert.deepEqual(report.sessions, { cursor: 2, claude: 1, opencode: 1, agy: 0 });
   assert.deepEqual(report.tools, [
     { name: 'Read', count: 3 },
     { name: 'Shell', count: 1 },
@@ -58,7 +58,7 @@ test('feature report sums one branch and drops secrets', () => {
   const text = formatFeatureText(report);
   assert.match(text, /wall\s+21m00s/);
   assert.match(text, /active\s+7m00s \(gaps over 5m excluded\)/);
-  assert.match(text, /cursor 2, claude 1, opencode 1/);
+  assert.match(text, /cursor 2, claude 1, opencode 1, agy 0/);
   assert.match(text, /partial\s+no/);
   const html = formatFeatureHtml(report);
   assert.match(html, /id="kpi-metrics"/);

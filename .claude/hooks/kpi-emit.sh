@@ -25,7 +25,7 @@ if [ "${AGENT_HARNESS_TEST:-}" != "1" ] && [ "${AGENT_HARNESS_KPI_DETACHED:-}" !
   exit 0
 fi
 
-HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.6.1}"
+HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.7.1}"
 TRANSCRIPT_MAX=8388608
 
 log="${AGENT_HARNESS_KPI_LOG:-}"
@@ -67,11 +67,14 @@ read_variant() {
     "${PWD:-}/.harness-variant" \
     "${PWD:-}/.claude/.harness-variant" \
     "${PWD:-}/.opencode/.harness-variant" \
+    "${PWD:-}/.agents/plugins/fmflurry-harness/.harness-variant" \
     "${CLAUDE_PROJECT_DIR:-}/.harness-variant" \
     "${CLAUDE_PROJECT_DIR:-}/.claude/.harness-variant" \
     "${CLAUDE_PROJECT_DIR:-}/.opencode/.harness-variant" \
+    "${CLAUDE_PROJECT_DIR:-}/.agents/plugins/fmflurry-harness/.harness-variant" \
     "$base/.claude/.harness-variant" \
-    "$base/.config/opencode/.harness-variant"
+    "$base/.config/opencode/.harness-variant" \
+    "$base/.gemini/config/plugins/fmflurry-harness/.harness-variant"
   do
     [ -n "$f" ] && [ -f "$f" ] || continue
     v="$(tr -d '[:space:]' <"$f" 2>/dev/null | tr '[:upper:]' '[:lower:]')"
@@ -86,7 +89,7 @@ read_variant() {
 read_tool() {
   local mode="${1:-0}"
   case "${AGENT_HARNESS_TOOL:-}" in
-    opencode|claude|cursor) printf '%s' "$AGENT_HARNESS_TOOL"; return ;;
+    opencode|claude|cursor|agy) printf '%s' "$AGENT_HARNESS_TOOL"; return ;;
   esac
   if [ -n "${CURSOR_PLUGIN_ROOT:-}${CURSOR_PROJECT_DIR:-}${CURSOR_SESSION_ID:-}" ]; then
     printf cursor
@@ -696,13 +699,13 @@ if [ $# -eq 0 ]; then
   [ -n "$payload_file" ] && attr_file="$payload_file"
   [ "${#attr_command}" -le 20000 ] || attr_command=""
   tool="$(read_tool 0)"
-  if [ "$tool" = "cursor" ]; then
+  if [ "$tool" = "cursor" ] || [ "$tool" = "agy" ]; then
     tokens=""
   elif [ "$kind" = "session_end" ]; then
     summed="$(sum_usage "$transcript_path")"
     [ -n "$summed" ] && tokens="$summed"
   fi
-  if [ "$tool" != "cursor" ] && [ -z "$agent" ] && [ "$kind" = "subagent_stop" ]; then
+  if [ "$tool" != "cursor" ] && [ "$tool" != "agy" ] && [ -z "$agent" ] && [ "$kind" = "subagent_stop" ]; then
     agent="$(agent_from_file "$agent_transcript_path" head)"
     [ -n "$agent" ] || agent="$(agent_from_file "$transcript_path" tail)"
     [ -n "$agent" ] || agent="$(agent_from_file "$transcript_path" head)"

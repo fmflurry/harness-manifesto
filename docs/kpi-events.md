@@ -14,7 +14,7 @@ The log has no prompts, tool arguments, secrets, or absolute paths. `skill` and 
 | `kind` | string | One of the kinds below |
 | `variant` | string | `conductor`, `monolith`, or `unknown`. `orchestration` is stored as `conductor` |
 | `harness_version` | string | Plugin version, currently stamped from `AGENT_HARNESS_VERSION` |
-| `tool` | string | `opencode`, `claude`, or `cursor`. A CLI event with no host signal is `unattributed` |
+| `tool` | string | `opencode`, `claude`, `cursor`, or `agy`. A CLI event with no host signal is `unattributed` |
 | `repo` | string | `owner/name` of the worktree the event ran in. Worktrees of one clone share that origin. Otherwise the repo directory name or a short hash |
 | `branch` | string | Branch of that worktree (`git rev-parse --abbrev-ref HEAD`), or `unknown` |
 | `session_id` | string | Host session id, or a short hash when the raw id is not a safe token. `unknown` when absent |
@@ -91,6 +91,12 @@ Cursor:
 - `postToolUse` goes through `cursor-adapter.sh` to `kpi-emit.sh` (`tool_result`). The adapter stdout is `{}`. Tool output and shell commands are not forwarded.
 - `sessionStart`, `sessionEnd`, and `subagentStop` are registered. `subagent_type` becomes `agent`. `tokens` is null. Payload usage and transcripts are ignored.
 - `scripts/cursor-plugin/lib.mjs` builds `postToolUse` from the Claude `PostToolUse` hook, for both the Monolith and Conductor plugin builds.
+
+Antigravity (`agy`):
+
+- `PreToolUse` goes through `agy-adapter.sh` to `pre-tool-use.sh` (`tool_call`, `skill`, `agent`).
+- `PostToolUse` goes through `agy-adapter.sh` to `kpi-emit.sh` (`tool_result`). The adapter stdout is `{}`. Tool output and shell commands are not forwarded.
+- `SessionStart` (`kpi-emit.sh`) writes `session_start`. `Stop` (`stop.sh`) writes `session_end`. `tokens` is null. Transcripts are ignored.
 
 OpenCode (`plugins/kpi/index.ts`):
 
