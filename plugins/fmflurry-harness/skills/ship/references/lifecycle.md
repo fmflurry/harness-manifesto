@@ -81,7 +81,9 @@ each with one verifiable check. Keep the plan in the decision log, not in chat.
 
 ## 5. Verify
 
-Run these yourself, in `<wt>`. Paste the last ~15 lines of each output, or state `n/a — <reason>`.
+Run these yourself, in `<wt>`. Redirect each command's output to `<wt>/.reviews/<cmd>.log` and read only the end and
+the failures: `tail -n 80` of the log, plus `grep -nE 'FAIL|Error|error|failed'` on it when the command failed. Paste
+the last ~15 lines of each output, or state `n/a — <reason>`.
 
 | Case | What to run |
 |---|---|
@@ -273,7 +275,7 @@ agent-harness ship-merge <n> --confirmed  # interactive mode, after the user say
 - only when `reviewStatus` is configured: the newest status with that context on the head is `success`, created by
   `reviewStatusCreator` when that key is set
 
-It merges pinned to the head SHA (method: `--method`, else `mergeMethod` in the config, else the repo's first allowed of squash, rebase, merge). Then it runs stage 13 for a registered goal, or `agent-harness cleanup <n>` for an unregistered PR. `--keep-branch` keeps the head branch.
+It merges pinned to the head SHA (method: `--method`, else `mergeMethod` in the config, else the repo's first allowed of squash, rebase, merge). A method the repo does not allow falls back to the first allowed one, with a warning on stderr. Then it runs stage 13 for a registered goal, or `agent-harness cleanup <n>` for an unregistered PR. `--keep-branch` keeps the head branch.
 
 If it refuses, the refusal is input to the loop. Read the reason, fix the cause (rebase or update the branch, resolve a
 thread, fix a check, re-review), push, and retry the merge. The run only stops when the PR merges or a human-only

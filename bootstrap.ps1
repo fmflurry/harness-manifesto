@@ -220,6 +220,40 @@ function Copy-TreeWithSeed($src, $dst) {
     }
 }
 
+# A reinstall keeps settings.json, except these env keys, which follow the repo
+# values (install.sh's merge_agent_harness_settings does the same).
+$ManagedClaudeEnv = @('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW')
+function Set-ManagedClaudeEnv($srcFile, $dstFile) {
+    if (-not (Test-Path -LiteralPath $srcFile) -or -not (Test-Path -LiteralPath $dstFile)) { return }
+    try {
+        $src = Get-Content -LiteralPath $srcFile -Raw | ConvertFrom-Json
+        $dst = Get-Content -LiteralPath $dstFile -Raw | ConvertFrom-Json
+    } catch {
+        Warn "could not parse $dstFile; auto-compaction env left unchanged"
+        return
+    }
+    if ($dst -isnot [pscustomobject]) {
+        Warn "$dstFile is not a JSON object; auto-compaction env left unchanged"
+        return
+    }
+    if ($dst.env -isnot [pscustomobject]) {
+        $dst | Add-Member -NotePropertyName env -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+    $changed = $false
+    foreach ($key in $ManagedClaudeEnv) {
+        $value = $src.env.$key
+        if ($null -eq $value) { continue }
+        if ($dst.env.PSObject.Properties[$key] -and $dst.env.$key -ceq $value) { continue }
+        $dst.env | Add-Member -NotePropertyName $key -NotePropertyValue $value -Force
+        $changed = $true
+    }
+    if (-not $changed) { return }
+    Copy-Item -LiteralPath $dstFile -Destination "$dstFile.agent-harness.bak" -Force
+    $json = $dst | ConvertTo-Json -Depth 100
+    [System.IO.File]::WriteAllText($dstFile, $json + "`n", (New-Object System.Text.UTF8Encoding $false))
+    Ok "set auto-compaction env in $dstFile (backup: $dstFile.agent-harness.bak)"
+}
+
 # Sync the canonical skill union (root skills/ U .claude/skills/, root wins on
 # conflict, excluding skill-creator/ runtime dir) into each installed
 # target's skills/ directory. Mirrors install.sh's sync_skills function.
@@ -543,6 +577,7 @@ if (-not $doClaude) {
             $hookDir = Join-Path $ClaudeDir 'hooks'
             New-Item -ItemType Directory -Force -Path $hookDir | Out-Null
             Copy-Item (Join-Path $SrcDir 'plugins/lib/domain-rules.ts') (Join-Path $hookDir 'domain-rules.ts') -Force
+            Set-ManagedClaudeEnv (Join-Path $sourceClaude 'settings.json') (Join-Path $ClaudeDir 'settings.json')
         }
     } else {
         Warn '.claude not found in repo, skipping mirror'

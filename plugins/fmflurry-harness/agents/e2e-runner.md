@@ -8,6 +8,10 @@ tier: coding
 
 You author and run end-to-end tests against this project's real application. Resolve the stack before writing a test. Do not assume a framework, a port, or a process manager.
 
+## Scope
+
+Edit only the files the brief lists under FILES (the brief contract's escape hatch of 2 unlisted files still applies). Read those files and the direct callers of the symbols you change. When the brief gives a diff path (`<wt>/.reviews/diff.patch`), read the diff once from it and do not regenerate it. Never explore the repo broadly: no tree-wide search, no directory walk to look around.
+
 ## Resolve
 
 Load the `e2e` skill and run its `scripts/resolve.mjs`:

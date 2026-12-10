@@ -590,6 +590,29 @@ test("global both install keeps Claude mirror separate from the OpenCode target"
     });
     assert.equal(filled.status, 0, `${filled.stdout}\n${filled.stderr}`);
     assert.equal(claudeSettingsModel(installedSettings), "opus");
+
+    type Settings = { model?: string; env?: Record<string, string>; custom?: string };
+    const readSettings = () => JSON.parse(readFileSync(installedSettings, "utf8")) as Settings;
+    assert.equal(readSettings().env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "250000");
+    const stale = readSettings();
+    delete stale.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+    stale.env = { ...stale.env, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "95", MY_OWN_VAR: "kept" };
+    stale.model = "sonnet";
+    stale.custom = "kept";
+    writeFileSync(installedSettings, `${JSON.stringify(stale, null, 2)}\n`);
+    const upserted = spawnSync("bash", [installerPath, "--yes"], {
+      cwd: projectDir,
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(upserted.status, 0, `${upserted.stdout}\n${upserted.stderr}`);
+    const after = readSettings();
+    assert.equal(after.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "250000", "reinstall must add the compact window");
+    assert.equal(after.env?.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, "80", "reinstall must reset the compact percentage");
+    assert.equal(after.env?.MY_OWN_VAR, "kept", "reinstall must keep the user's own env keys");
+    assert.equal(after.env?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+    assert.equal(after.custom, "kept", "reinstall must keep the user's own top-level keys");
+    assert.equal(after.model, "sonnet", "reinstall must keep the user's model");
   } finally {
     rmSync(tmpRoot, { recursive: true, force: true });
   }
@@ -1965,6 +1988,44 @@ test("reinstall drops OPENCODE_MODEL_* and OPENCODE_REASONING_* from the shell b
     assert.doesNotMatch(block, /OPENCODE_MODEL_/);
     assert.doesNotMatch(block, /OPENCODE_REASONING_/);
     assert.doesNotMatch(block, /myMistral\//);
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("bootstrap.ps1 sets the auto-compaction env keys on an existing Claude settings.json", () => {
+  const text = readFileSync(powerShellBootstrapPath, "utf8");
+  assert.match(text, /\$ManagedClaudeEnv = @\('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'\)/);
+  assert.match(
+    text,
+    /Set-ManagedClaudeEnv \(Join-Path \$sourceClaude 'settings\.json'\) \(Join-Path \$ClaudeDir 'settings\.json'\)/,
+  );
+});
+
+test("Set-ManagedClaudeEnv upserts the managed env keys and keeps the user's keys", {
+  skip: pwshSkipReason,
+}, () => {
+  const tmpRoot = mkdtempSync(join(tmpdir(), "settings-opencode-ps-env-"));
+  try {
+    const src = join(tmpRoot, "src.json");
+    const dst = join(tmpRoot, "dst.json");
+    writeFileSync(src, readFileSync(join(repoRoot, ".claude/settings.json")));
+    writeFileSync(dst, JSON.stringify({ model: "sonnet", env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "95", MINE: "1" }, own: true }));
+    const result = runPowerShellAstAssertions(String.raw`
+function Ok($m) {}
+function Warn($m) { throw $m }
+$assign = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$ManagedClaudeEnv' }, $true)
+$fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Set-ManagedClaudeEnv' }, $true)
+. ([scriptblock]::Create($assign.Extent.Text + [Environment]::NewLine + $fn.Extent.Text))
+Set-ManagedClaudeEnv '${src}' '${dst}'
+`);
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    const after = JSON.parse(readFileSync(dst, "utf8"));
+    assert.equal(after.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "250000");
+    assert.equal(after.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, "80");
+    assert.equal(after.env.MINE, "1");
+    assert.equal(after.model, "sonnet");
+    assert.equal(after.own, true);
   } finally {
     rmSync(tmpRoot, { recursive: true, force: true });
   }

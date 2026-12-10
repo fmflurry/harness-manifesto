@@ -2,6 +2,7 @@
 # shellcheck disable=SC2016
 # Stop: while autonomous with an active goal, block stopping until the PR is merged.
 # A bounded goal wait, or a still-running background test, review, or subagent, is not counted.
+# Escalates once the goal's Claude transcript cost passes goalTokenBudget, even while it makes progress.
 # Fails open when GitHub is unreadable.
 set -u
 _hook_src="${BASH_SOURCE[0]//\\//}"
@@ -26,6 +27,8 @@ gh_cmd() {
 }
 MAX_BLOCKS=5
 MAX_TOTAL_BLOCKS=30
+# Input-equivalent tokens per goal; .claude/agent-harness.json goalTokenBudget overrides it, 0 turns it off.
+DEFAULT_TOKEN_BUDGET=40000000
 WT_PATH=""
 LOCAL_SHA=""
 
@@ -179,6 +182,65 @@ reviews_ready() {
     )
   ' "$GOAL_FILE" >/dev/null 2>&1
 }
+# Input-equivalent cost of new transcript lines on stdin: input + cache writes x1.25 + cache reads x0.1 + output x5.
+# Claude writes one line per content block with the same message id; each id counts once, last line wins.
+# Prints "<cost> <last message id>". $2 is the id that ended the previous chunk, already counted.
+token_cost_chunk() {
+  jq -n -R -r --arg since "$1" --arg skip "$2" '
+    def n: if type == "number" and . >= 0 then . else 0 end;
+    [ inputs | fromjson? | select(type == "object" and .type == "assistant" and ((.timestamp // "") | tostring) >= $since)
+      | {id: ((.message.id // "") | tostring), u: .message.usage} | select((.u | type) == "object")
+      | select(.id == "" or .id != $skip) ] as $rows
+    | ($rows | map(select(.id != "")) | last | .id // "") as $last
+    | (($rows | map(select(.id == "") | .u)) + ($rows | map(select(.id != "")) | reduce .[] as $r ({}; .[$r.id] = $r.u) | [.[]])) as $us
+    | ($us | map((.input_tokens | n) + (.cache_creation_input_tokens | n) * 1.25 + (.cache_read_input_tokens | n) * 0.1 + (.output_tokens | n) * 5) | add // 0 | floor) as $c
+    | "\($c) \($last)"
+  ' 2>/dev/null
+}
+# Adds the goal's new Claude transcript lines (the session and its subagents) to .token_cost and prints the total.
+# Each file keeps a byte offset, so a stop reads only what was appended since the last one.
+goal_token_cost() {
+  local tp="$1" since="$2" f stored row off cost last size len tmp out add id entries=""
+  local files=("$tp")
+  if [ -d "${tp%.jsonl}/subagents" ]; then
+    for f in "${tp%.jsonl}/subagents"/*.jsonl; do [ -f "$f" ] && files+=("$f"); done
+  fi
+  stored="$(jq -r '(.token_cost.files // {}) | to_entries[] | [.key, (.value.offset // 0), (.value.cost // 0), (.value.last // "")] | @tsv' "$GOAL_FILE" 2>/dev/null)"
+  for f in "${files[@]}"; do
+    [ -r "$f" ] || continue
+    row="$(awk -F'\t' -v f="$f" '$1 == f { print $2 "\t" $3 "\t" $4; exit }' <<<"$stored")"
+    IFS=$'\t' read -r off cost last <<<"$row"
+    off="$(digits "$off")" cost="$(digits "$cost")"
+    size="$(digits "$(wc -c <"$f" 2>/dev/null | tr -d '[:space:]')")"
+    [ "$size" -ge "$off" ] || { off=0 cost=0 last=""; }
+    [ "$size" -gt "$off" ] || continue
+    tmp="$(mktemp "$STATE_DIR/tokens.XXXXXX")" || return 0
+    tail -c +"$((off + 1))" "$f" 2>/dev/null | head -c "$((size - off))" >"$tmp"
+    len="$(digits "$(wc -c <"$tmp" | tr -d '[:space:]')")"
+    if [ "$len" -gt 0 ] && [ -n "$(tail -c 1 "$tmp")" ]; then
+      len=$(( len - $(tail -n 1 "$tmp" | wc -c | tr -d '[:space:]') ))
+    fi
+    if [ "$len" -gt 0 ]; then
+      out="$(head -c "$len" "$tmp" | token_cost_chunk "$since" "$last")"
+      add="$(digits "${out%% *}")" id="${out#* }"
+      [ "$id" = "$out" ] && id=""
+      cost=$(( cost + add )) off=$(( off + len ))
+      [ -z "$id" ] || last="$id"
+      entries+="$(jq -cn --arg f "$f" --argjson o "$off" --argjson c "$cost" --arg l "$last" '{($f): {offset: $o, cost: $c, last: $l}}')"$'\n'
+    fi
+    rm -f "$tmp"
+  done
+  if [ -n "$entries" ]; then
+    goal_update --argjson e "$(jq -cs 'add // {}' <<<"$entries")" \
+      '.token_cost.files = ((.token_cost.files // {}) + $e) | .token_cost.total = ([.token_cost.files[].cost] | add // 0)' || true
+  fi
+  digits "$(goal_get '.token_cost.total // 0')"
+}
+token_budget() {
+  local b
+  b="$(jq -r '.goalTokenBudget // empty' "$ROOT/.claude/agent-harness.json" 2>/dev/null || true)"
+  case "$b" in ''|*[!0-9]*) printf '%s' "$DEFAULT_TOKEN_BUDGET" ;; *) printf '%s' "$b" ;; esac
+}
 [ -f "$GOAL_FILE" ] && [ "$(goal_get '.status')" = active ] || exit 0
 
 pr="$(goal_get '.pr // empty')"
@@ -199,6 +261,22 @@ if [ "$state" = MERGED ]; then
   kpi_ship outcome=merged ${pr:+pr=$pr}
   notify "done" "PR #$pr merged" "$pr" || true
   exit 0
+fi
+
+# The budget stops a goal that keeps making progress at too high a cost; progress never resets it.
+budget="$(token_budget)"
+transcript="$(jq -r '.transcript_path // empty' <<<"${INPUT:-}" 2>/dev/null || true)"
+if [ "$budget" -gt 0 ] && [ -n "$transcript" ] && [ -f "$transcript" ]; then
+  since="$(goal_get '.started_at // empty')"
+  if [ -z "$since" ]; then
+    since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    goal_update --arg s "$since" '.started_at = $s' || true
+  fi
+  spent="$(goal_token_cost "$transcript" "$since")"
+  if [ "$spent" -gt "$budget" ]; then
+    escalate "token budget exceeded: $spent > $budget input-equivalent tokens (goalTokenBudget)"
+    exit 0
+  fi
 fi
 
 read_worktree_tip

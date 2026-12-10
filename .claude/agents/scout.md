@@ -3,6 +3,7 @@ name: scout
 description: "MUST delegate when a dispatch needs a file list that isn't known yet. Scout emits a file manifest only — no analysis, no review, no recommendations. Hard cap 8 tool calls."
 model: haiku
 disallowedTools: Write, Edit, NotebookEdit
+tools: Read, Grep, Glob, Bash, mcp__code-memory__codememory_retrieve, mcp__code-memory__codememory_definitions, mcp__code-memory__codememory_callers, mcp__code-memory__codememory_callees, mcp__code-memory__codememory_dependencies, mcp__code-memory__codememory_importers, mcp__code-memory__codememory_claims
 ---
 
 # Scout

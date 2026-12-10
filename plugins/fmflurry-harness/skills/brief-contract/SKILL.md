@@ -1,6 +1,6 @@
 ---
 name: brief-contract
-description: "Use when handing work to coder, writer, or tdd-guide. If that agent is installed, the dispatch includes a 6-field brief. Otherwise the main agent loads the matching skill and uses the same brief inline."
+description: "Use when handing work to any subagent (coder, writer, tdd-guide, a reviewer, a cop). Every brief passes a pre-written diff path and an explicit FILES list. If coder, writer, or tdd-guide is installed, the dispatch includes the full brief. Otherwise the main agent loads the matching skill and uses the same brief inline."
 ---
 
 # Brief Contract (mandatory)
@@ -9,11 +9,22 @@ why-not-tooled: whether a brief is precise enough is a judgment; no linter sees 
 
 If `coder`, `writer`, or `tdd-guide` is installed, every dispatch to that agent MUST include a 6-field brief. Otherwise the main agent loads the matching skill (`coder`, `writer`, or `tdd`) and fills the same brief before editing. Open-ended briefs cost 4.3× more tokens than precise briefs (447k vs 103k per edit). Precision gates cost savings.
 
+## Every subagent brief: DIFF and FILES
+
+This applies to every subagent, reviewers and cops included, not only to `coder`, `writer`, and `tdd-guide`. A subagent starts with an empty context: each file it opens and each `git diff` it runs is paid again on every later call of its run. Measured on `/ship` runs, subagent calls ran at 150k to 250k tokens of context each.
+
+1. Before dispatching, write the diff once: `mkdir -p <wt>/.reviews && printf '*\n' > <wt>/.reviews/.gitignore && git -C <wt> diff <base>...HEAD > <wt>/.reviews/diff.patch`. The self-ignoring `.gitignore` keeps the directory out of commits. Dispatch parallel reviewers on that same file.
+2. The brief names that path under `## DIFF` and lists every file in scope under `## FILES`, with absolute paths.
+3. The subagent reads the diff once from that path, reads only the FILES and the direct callers of the symbols they change, and does not explore the repo again. When the brief has no DIFF or no FILES, it is not dispatchable: resolve the files first (see the Conductor Scout Decision Rule).
+
 ## Template (copy-paste verbatim)
 
 ```
 ## TASK
 <one imperative sentence, one outcome>
+
+## DIFF
+<wt>/.reviews/diff.patch  — written once with git diff <base>...HEAD; read it, do not regenerate it
 
 ## FILES  (authoritative — this list is the scope)
 - <abs/path/a.ts:120-180>  — <what changes here>
@@ -39,6 +50,7 @@ Over budget → stop and return `## Blocker: over budget — <what remains>`.
 
 ## Mandatory fields
 
+- **`DIFF`**: The path of the pre-written diff (`<wt>/.reviews/diff.patch`). Write `none` only for a brief on a branch with no change yet, such as the first `tdd-guide` pass.
 - **`FILES`**: Must list at least one file with line range. If empty or lists directories only, the brief is not dispatchable. If `scout` is installed, dispatch to that agent before the brief. Otherwise the main agent loads the `scout` skill or uses grep/read.
 - **`DONE-WHEN`**: Must contain an executable command (e.g., `npm run lint` exits 0, `npx tsc --noEmit` exits 0). No vague criteria like "looks good" or "builds successfully"; state the exact command.
 

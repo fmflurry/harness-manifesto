@@ -371,6 +371,40 @@ mutate '.headRefOid="newhead"' view.json; stop >/dev/null
 check "stop-gate resets stop_blocks on head change" test "$(jq -r .stop_blocks "$TMP/state/goal.json")" = 0
 check "stop-gate head change still counts toward total_blocks" test "$(jq -r .total_blocks "$TMP/state/goal.json")" = 1
 
+# ---- stop-gate token budget
+tstop() { jq -cn --arg t "$1" '{stop_hook_active:false, transcript_path:$t}' | bash "$HOOKS/ship-stop-gate.sh"; }
+usage_line() { jq -cn --arg id "$1" --arg ts "$2" --argjson i "$3" --argjson cr "$4" --argjson cw "$5" --argjson o "$6" '{type:"assistant",timestamp:$ts,message:{id:$id,usage:{input_tokens:$i,cache_read_input_tokens:$cr,cache_creation_input_tokens:$cw,output_tokens:$o}}}'; }
+TR="$TMP/transcripts/session.jsonl"
+rm -rf "$TMP/transcripts"; mkdir -p "$TMP/transcripts/session/subagents"
+reset; green_fixtures; flag_on
+bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
+check "goal set records started_at" grep -Eq '"started_at": "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z"' "$TMP/state/goal.json"
+echo '{"goalTokenBudget":1000}' >"$CFG"
+usage_line m0 2000-01-01T00:00:00Z 100000 0 0 0 >"$TR"
+usage_line m1 2999-01-01T00:00:00Z 100 1000 0 10 >>"$TR"
+usage_line m1 2999-01-01T00:00:00Z 100 1000 0 10 >>"$TR"
+m2="$(usage_line m2 2999-01-01T00:00:01Z 0 0 0 20)"
+printf '%s' "${m2:0:30}" >>"$TR"
+out="$(tstop "$TR")"
+check "token budget: under budget the gate still blocks" test "$(jq -r .decision <<<"$out")" = block
+check "token budget: weighted cost, one count per message, nothing before the goal" test "$(jq -r .token_cost.total "$TMP/state/goal.json")" = 250
+printf '%s\n' "${m2:30}" >>"$TR"
+tstop "$TR" >/dev/null
+check "token budget: a line finished later counts once" test "$(jq -r .token_cost.total "$TMP/state/goal.json")" = 350
+usage_line s1 2999-01-01T00:00:02Z 0 0 400 100 >"$TMP/transcripts/session/subagents/agent-1.jsonl"
+mutate '.headRefOid="progress"' view.json
+out="$(tstop "$TR")"
+check "token budget: over budget the gate escalates despite progress" test -z "$out"
+check "token budget: escalated status" test "$(jq -r .status "$TMP/state/goal.json")" = escalated
+check "token budget: reason names the cost and the budget" grep -q 'token budget exceeded: 1350 > 1000' "$TMP/state/goal.json"
+reset; green_fixtures; flag_on
+bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
+echo '{"goalTokenBudget":0}' >"$CFG"
+out="$(tstop "$TR")"
+check "token budget: 0 turns the budget off" test "$(jq -r .decision <<<"$out")" = block
+check "token budget: 0 reads no transcript" test "$(jq -r '.token_cost // "none"' "$TMP/state/goal.json")" = none
+rm -f "$CFG"
+
 reset
 bash "$H/goal.sh" wait "npm test" --ttl 30m >/dev/null 2>&1; rc=$?
 check "goal wait without a goal exits 2" test $rc -eq 2
@@ -556,8 +590,17 @@ check "merge method: auto passes --rebase" grep -qx "pr merge 5 --rebase --match
 fresh; echo "false false true" >"$FX/merge_settings.txt"; merge 5 --method merge; rc=$?
 check "merge method: explicit merge allowed" test $rc -eq 0
 check "merge method: explicit passes --merge" grep -qx "pr merge 5 --merge --match-head-commit $HEAD_SHA" "$FX/gh.log"
-fresh; echo "false true false" >"$FX/merge_settings.txt"; refuses "method squash not allowed" 5 --method squash
-check "merge method: refusal names allowed methods" grep -q 'allowed: rebase' "$FX/out"
+fresh; bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
+echo "false true false" >"$FX/merge_settings.txt"; merge 5 --method merge; rc=$?
+check "merge method: disallowed explicit merge falls back" test $rc -eq 0
+check "merge method: fallback passes --rebase" grep -qx "pr merge 5 --rebase --match-head-commit $HEAD_SHA" "$FX/gh.log"
+check "merge method: fallback warns with allowed methods" grep -q "'merge' is not allowed by o/r; using rebase (allowed: rebase)" "$FX/out"
+fresh; bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
+jq '.mergeMethod="squash"' "$CFG" >"$CFG.t" && mv "$CFG.t" "$CFG"
+echo "false true false" >"$FX/merge_settings.txt"; merge 5; rc=$?
+check "merge method: disallowed config mergeMethod falls back" test $rc -eq 0
+check "merge method: config fallback passes --rebase" grep -q "pr merge 5 --rebase " "$FX/gh.log"
+fresh; echo "false false false" >"$FX/merge_settings.txt"; refuses "repo allows no merge method" 5 --method merge
 fresh; refuses "unknown method" 5 --method fast-forward
 fresh; refuses "method without value" 5 --method
 fresh; echo "false true false" >"$FX/merge_settings.txt"; merge --method=rebase 5; rc=$?
@@ -1066,7 +1109,9 @@ check "graphql down: ship-merge --method rebase passes merge_method=rebase" grep
 gfresh; echo "false true false" >"$FX/merge_settings.txt"; merge 5; rc=$?
 check "graphql down: auto method picks rebase when squash is disallowed" test $rc -eq 0
 check "graphql down: auto method passes merge_method=rebase" grep -qxF "$(rest_put rebase)" "$FX/gh.log"
-gfresh; echo "false true false" >"$FX/merge_settings.txt"; grefuses "method squash not allowed" 'allowed: rebase' 5 --method squash
+gfresh; echo "false true false" >"$FX/merge_settings.txt"; merge 5 --method squash; rc=$?
+check "graphql down: disallowed squash falls back" test $rc -eq 0
+check "graphql down: fallback passes merge_method=rebase" grep -qxF "$(rest_put rebase)" "$FX/gh.log"
 
 gnocfg; merge 5; rc=$?
 check "graphql down: no config: merges" test $rc -eq 0
@@ -1752,8 +1797,9 @@ registered_guard_runs() { # the command registered for the git guard, run for re
 check "the registered git guard command runs through bash" registered_guard_runs
 INSTALL_JQ="$(sed -n '/^        def bashify/,/^    '"'"' "\$settings"/p' "$HERE/install.sh" | sed '$d')"
 MANAGED_HOOKS="$(for f in "$HERE"/.claude/hooks/*.sh; do basename "$f" .sh; done | jq -Rsc 'split("\n") | map(select(. != ""))')"
-install_merge() { jq --argjson managed "$MANAGED_HOOKS" --arg h "~/.claude/hooks" --arg mod /m --arg modAbs /m --arg modTilde "~/.claude/mods/autonomy-status" --arg mode global "$INSTALL_JQ" <<<"$1"; }
-install_merge_local() { jq --argjson managed "$MANAGED_HOOKS" --arg h '$CLAUDE_PROJECT_DIR/.claude/hooks' --arg mod "./.claude/mods/autonomy-status" --arg modAbs "/proj/.claude/mods/autonomy-status" --arg modTilde "~/.claude/mods/autonomy-status" --arg mode local "$INSTALL_JQ" <<<"$1"; }
+MANAGED_ENV='{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"80","CLAUDE_CODE_AUTO_COMPACT_WINDOW":"250000"}'
+install_merge() { jq --argjson managed "$MANAGED_HOOKS" --argjson managedEnv "$MANAGED_ENV" --arg h "~/.claude/hooks" --arg mod /m --arg modAbs /m --arg modTilde "~/.claude/mods/autonomy-status" --arg mode global "$INSTALL_JQ" <<<"$1"; }
+install_merge_local() { jq --argjson managed "$MANAGED_HOOKS" --argjson managedEnv "$MANAGED_ENV" --arg h '$CLAUDE_PROJECT_DIR/.claude/hooks' --arg mod "./.claude/mods/autonomy-status" --arg modAbs "/proj/.claude/mods/autonomy-status" --arg modTilde "~/.claude/mods/autonomy-status" --arg mode local "$INSTALL_JQ" <<<"$1"; }
 LEGACY_SETTINGS='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.claude/hooks/autonomy-git-guard.sh"},{"type":"command","command":"/opt/own/hook.sh"}]}]}}'
 for seed in '{}' "$LEGACY_SETTINGS"; do
   merged="$(install_merge "$seed")"
@@ -1767,6 +1813,8 @@ check "installer wraps the repo-managed guard it migrates" test "$(install_merge
 LOCAL_PLUGIN='{"env":{"CLAUDE_CODE_PLUGIN_DIRS":"/proj/.claude/mods/autonomy-status:~/.claude/mods/autonomy-status:/opt/other-plugin"}}'
 check "installer --local records a project-relative plugin dir" test "$(install_merge_local "$LOCAL_PLUGIN" | jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS')" = "./.claude/mods/autonomy-status:/opt/other-plugin"
 GLOBAL_PLUGIN='{"env":{"CLAUDE_CODE_PLUGIN_DIRS":"~/.claude/mods/autonomy-status"}}'
+STALE_ENV='{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"95","MINE":"1"},"own":true}'
+check "installer upserts the compaction env keys and keeps the user's keys" test "$(install_merge "$STALE_ENV" | jq -c '[.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE, .env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, .env.MINE, .own]')" = '["80","250000","1",true]'
 check "installer global keeps the home plugin dir" test "$(install_merge "$GLOBAL_PLUGIN" | jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS')" = "~/.claude/mods/autonomy-status"
 LOCAL_SETTINGS="$TMP/local-settings.json"
 printf '%s\n' '{"hooks":{"A":[{"hooks":[{"type":"command","command":"bash ~/.claude/hooks/autonomy-git-guard.sh"}]}]},"p":"~/.claude/mods/x"}' >"$LOCAL_SETTINGS"

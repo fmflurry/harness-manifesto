@@ -37,7 +37,8 @@ case "$cmd" in
       branch="$GS_BRANCH"
     fi
     jq -n --arg goal "$goal" --arg branch "$branch" --arg slug "${keep_slug:-$(reg_slug "$branch")}" --argjson pr "$keep_pr" \
-      '{goal:$goal, criteria:$ARGS.positional, branch:$branch, slug:$slug, pr:$pr, head_sha:"",
+      --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      '{goal:$goal, criteria:$ARGS.positional, branch:$branch, slug:$slug, pr:$pr, head_sha:"", started_at:$started,
         fix_iterations:0, max_fix_iterations:10, last_fingerprint:"", reviews:{}, stop_blocks:0, total_blocks:0, status:"active", reason:"", backup_branches:[]}' \
       --args "$@" >"$GOAL_FILE"
     ;;

@@ -1278,6 +1278,7 @@ install_claude_mirror() {
     # Seed settings.json on fresh installs. The runtime merger adds managed
     # hooks and fills "model": "opus" only when that key is missing or empty.
     # A model value already in the file is a user override and is left as written.
+    # The auto-compaction env keys are set to the repo values on every run.
     if [ ! -d "$source_claude" ]; then
         warn ".claude/ not found in repo, skipping"
         return 0
@@ -1433,9 +1434,11 @@ merge_agent_harness_settings() {
     local tmp
     tmp="$(mktemp "$settings.XXXXXX")"
     cp -p "$settings" "$tmp"
-    local managed_hooks f
+    local managed_hooks f managed_env
     managed_hooks="$(for f in "$REPO_DIR"/.claude/hooks/*.sh; do basename "$f" .sh; done | jq -Rsc 'split("\n") | map(select(. != ""))')"
-    if ! jq --argjson managed "$managed_hooks" --arg h "$hooks_dir" --arg mod "$mod_dir" --arg modAbs "$mod_abs" --arg modTilde "~/.claude/mods/autonomy-status" --arg mode "$mod_mode" '
+    managed_env="$(jq -c '(.env // {}) | with_entries(select(.key == "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" or .key == "CLAUDE_CODE_AUTO_COMPACT_WINDOW"))' "$REPO_DIR/.claude/settings.json" 2>/dev/null)" || managed_env='{}'
+    [ -n "$managed_env" ] || managed_env='{}'
+    if ! jq --argjson managed "$managed_hooks" --argjson managedEnv "$managed_env" --arg h "$hooks_dir" --arg mod "$mod_dir" --arg modAbs "$mod_abs" --arg modTilde "~/.claude/mods/autonomy-status" --arg mode "$mod_mode" '
         def bashify: (.command? // "") as $c | if ($c | test("^[^ ]*\\.claude/hooks/[^ /\"]+\\.sh$")) and (($managed | index($c | split("/") | last | sub("\\.sh$"; ""))) != null) then .command = "bash " + $c else . end;
         def managed_name($c):
           if ($c | type) != "string" then null
@@ -1498,6 +1501,7 @@ merge_agent_harness_settings() {
         | addhook("Notification"; "permission_prompt|idle_prompt"; "bash " + $h + "/orca-notify.sh")
         | addhook("Stop"; ""; "bash " + $h + "/ship-stop-gate.sh")
         | .permissions.allow = (if ((.permissions.allow // []) | index("Bash(agent-harness *)")) then .permissions.allow else ((.permissions.allow // []) + ["Bash(agent-harness *)"]) end)
+        | .env = ((.env // {}) + $managedEnv)
         | .env.CLAUDE_CODE_PLUGIN_DIRS = (
             (.env.CLAUDE_CODE_PLUGIN_DIRS // "") as $cur
             | ($cur | split(":") | map(select(length > 0))) as $parts
@@ -1529,7 +1533,7 @@ merge_agent_harness_settings() {
 
     cp -p "$settings" "$settings.agent-harness.bak"
     mv "$tmp" "$settings"
-    ok "merged agent-harness hooks, permission and plugin dir into $settings (backup: $settings.agent-harness.bak)"
+    ok "merged agent-harness hooks, permission, plugin dir and compaction env into $settings (backup: $settings.agent-harness.bak)"
 }
 
 print_next_steps() {
