@@ -17,7 +17,8 @@ usage() { printf '%s\n' "usage: cop-review-gate.sh mark|status|eol|gate [options
 marker_path() {
   local p
   p="$(git -C "$1" rev-parse --git-path fmflurry/cop-review 2>/dev/null)" || return 1
-  case "$p" in /*) printf '%s' "$p" ;; *) printf '%s/%s' "$1" "$p" ;; esac
+  p="${p%$'\r'}"
+  case "$p" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) printf '%s' "$p" ;; *) printf '%s/%s' "$1" "$p" ;; esac
 }
 
 # Prints the ref to diff against: origin/<b>, then <b>, then the remote default, then main or master.
@@ -64,6 +65,7 @@ read_marker() {
   local f="$1" k v
   [ -f "$f" ] || return 1
   while IFS='=' read -r k v; do
+    v="${v%$'\r'}"
     case "$k" in
       head) M_HEAD="$v" ;; base) M_BASE="$v" ;; verdict) M_VERDICT="$v" ;;
       findings) M_FINDINGS="$v" ;; unverified) M_UNVERIFIED="$v" ;;
@@ -111,6 +113,7 @@ cmd_mark() {
   fi
   unverified="${unverified//$'\n'/ }"
   head="$(git -C "$dir" rev-parse HEAD 2>/dev/null)" || { printf '%s\n' "cop-review-gate: $dir is not a git checkout" >&2; exit 2; }
+  head="${head%$'\r'}"
   base="$(resolve_base "$dir" "$base")" || { printf '%s\n' "cop-review-gate: cannot resolve the base branch; pass --base <target>" >&2; exit 2; }
   f="$(marker_path "$dir")"
   mkdir -p "${f%/*}"
@@ -191,6 +194,7 @@ cmd_gate() {
   cop="$(section "## Cop review" "$body")"
   waivers="$(reasoned_lines 'Waiver' "$cop")"
   head="$(git -C "$dir" rev-parse HEAD 2>/dev/null)"
+  head="${head%$'\r'}"
   if ! read_marker "$(marker_path "$dir")"; then
     fail "no cop review recorded for this checkout. Run /cop-review <base> on the full branch diff (git diff <base>...HEAD), fix the Important findings, then record it: agent-harness cop-gate mark --verdict approve|block --base <base>"
   elif [ "$M_HEAD" != "$head" ]; then

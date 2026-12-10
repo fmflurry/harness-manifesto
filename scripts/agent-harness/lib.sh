@@ -41,7 +41,7 @@ goal_bind_file "$STATE_DIR"
 # the binary stays the pinned $GH, so an agent-written .envrc cannot swap it.
 gh_cmd() {
   case "$GH" in
-    /*) if [ -f "$ROOT/.envrc" ] && command -v direnv >/dev/null 2>&1; then direnv exec "$ROOT" "$GH" "$@"; else "$GH" "$@"; fi ;;
+    /*|[A-Za-z]:/*|[A-Za-z]:\\*) if [ -f "$ROOT/.envrc" ] && command -v direnv >/dev/null 2>&1; then direnv exec "$ROOT" "$GH" "$@"; else "$GH" "$@"; fi ;;
     *) "$GH" "$@" ;;
   esac
 }

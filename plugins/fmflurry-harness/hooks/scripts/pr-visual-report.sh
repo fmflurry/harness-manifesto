@@ -183,7 +183,7 @@ read_body_file() {
     ''|'-'|*'..'*) say "pr-visual-report: body file must be a literal path inside the work tree"; return 1 ;;
   esac
   case "$f" in
-    /*) path="$f" ;;
+    /*|[A-Za-z]:/*|[A-Za-z]:\\*) path="$f" ;;
     *) path="$dir/$f" ;;
   esac
   [ -f "$path" ] || { say "pr-visual-report: cannot read body file $f"; return 1; }
@@ -407,7 +407,7 @@ resolve_cmd_dir() {
   [ "$cds" -eq 1 ] && [ "${TOKENS[$j]}" = cd ] && [ "${TOKENS[$((j + 2))]:-}" = "&&" ] || return 0
   [ "${t##*/}" = gh ] || [[ "${t##*/}" == gh-* ]] || return 0
   # bash resolves any other relative target through CDPATH (possibly exported), which the hook cannot see.
-  case "$d" in *'$'*) return 0 ;; /*) ;; ./* | ../* | . | ..) d="$HOOK_CWD/$d" ;; *) return 0 ;; esac
+  case "$d" in *'$'*) return 0 ;; /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;; ./* | ../* | . | ..) d="$HOOK_CWD/$d" ;; *) return 0 ;; esac
   d="$(cd "$d" 2>/dev/null && pwd -P)" && [ -n "$d" ] && CMD_DIR="$d"
   return 0
 }

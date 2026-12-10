@@ -38,7 +38,7 @@ if [ -L "$wt" ] || [ "$(cd "$wt" 2>/dev/null && pwd -P)" != "$wt" ] || [ "$wt" =
   echo "report: registered path $wt is not a linked worktree of this repository" >&2; exit 1
 fi
 [ -n "$out" ] || out="$wt/docs/agent-reports/$(date +%Y-%m-%d)-$slug.png"
-case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+case "$out" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;; *) out="$PWD/$out" ;; esac
 case "/$out/" in */../*) echo "report: $out must not contain .." >&2; exit 1 ;; esac
 case "$out" in "$wt"/*.png) ;; *) echo "report: output must be a .png inside $wt" >&2; exit 1 ;; esac
 rel="${out#"$wt"/}" dir="$wt"

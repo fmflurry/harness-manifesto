@@ -26,7 +26,7 @@ const isolatedGit = () => Object.fromEntries(
 );
 
 const env = (home) => ({
-  ...isolatedGit(), HOME: home, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  ...isolatedGit(), HOME: home, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1',
   AGENT_HARNESS_KPI: '0', FMFLURRY_MEMORY: 'off',
 });
 

@@ -18,7 +18,7 @@ gh_cmd() {
   local bin
   bin="$(type -P "$GH" 2>/dev/null)" || bin="$GH"
   case "$bin" in
-    /*) if [ -f "$ROOT/.envrc" ] && command -v direnv >/dev/null 2>&1; then direnv exec "$ROOT" "$bin" "$@"; else "$bin" "$@"; fi ;;
+    /*|[A-Za-z]:/*|[A-Za-z]:\\*) if [ -f "$ROOT/.envrc" ] && command -v direnv >/dev/null 2>&1; then direnv exec "$ROOT" "$bin" "$@"; else "$bin" "$@"; fi ;;
     *) "$bin" "$@" ;;
   esac
 }
