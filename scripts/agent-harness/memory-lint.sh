@@ -1,7 +1,9 @@
 #!/bin/bash -p
 # memory-lint.sh [--body FILE|-] [ROOT]: run the memory-lint hook on the project's docs/memory.
 set -euo pipefail
-here="$(CDPATH= cd -P -- "${BASH_SOURCE[0]%/*}" && builtin pwd -P)"
+_src="${BASH_SOURCE[0]//\\//}"
+case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
+here="$(CDPATH= cd -P -- "$_dir" && builtin pwd -P)"
 hook=""
 for c in \
   "$here/../../.claude/hooks/memory-lint.sh" \

@@ -14,7 +14,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-here="$(CDPATH= cd -P -- "${BASH_SOURCE[0]%/*}" && builtin pwd -P)"
+_src="${BASH_SOURCE[0]//\\//}"
+case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
+here="$(CDPATH= cd -P -- "$_dir" && builtin pwd -P)"
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || { printf '%s\n' "pr-report-links: not inside a git repository" >&2; exit 1; }
 if [ -z "$slug" ]; then
   branch="$(git -C "$root" symbolic-ref --short HEAD 2>/dev/null || true)"

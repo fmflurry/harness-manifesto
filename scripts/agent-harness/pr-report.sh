@@ -54,7 +54,9 @@ if [ -L "$out_html" ] || [ -L "$out_png" ] || [ -L "$out_metrics" ] || [ -L "$de
   exit 1
 fi
 
-here="$(CDPATH= cd -P -- "${BASH_SOURCE[0]%/*}" && builtin pwd -P)"
+_src="${BASH_SOURCE[0]//\\//}"
+case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
+here="$(CDPATH= cd -P -- "$_dir" && builtin pwd -P)"
 node="$(type -P node || true)"
 if [ -z "$metrics" ] && [ -f "$out_metrics" ]; then
   metrics="$out_metrics"

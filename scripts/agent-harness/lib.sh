@@ -4,7 +4,9 @@
 # Inherited (exported) shell functions could shadow gh, git or jq: drop them, then pin gh and orca to real binaries.
 for _fn in $(builtin compgen -A function); do builtin unset -f "$_fn"; done
 builtin unset _fn
-HARNESS_DIR="$(builtin cd -P "${BASH_SOURCE[0]%/*}" && builtin pwd -P)"
+_lib_src="${BASH_SOURCE[0]//\\//}"
+case "$_lib_src" in */*) _lib_dir="${_lib_src%/*}" ;; *) _lib_dir=. ;; esac
+HARNESS_DIR="$(builtin cd -P "$_lib_dir" && builtin pwd -P)"
 # An installed copy carries the .installed marker written by install.sh; it never trusts the inherited environment.
 HARNESS_INSTALLED=0
 GH="" ORCA="" JQ=""
