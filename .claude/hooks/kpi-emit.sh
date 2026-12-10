@@ -25,7 +25,7 @@ if [ "${AGENT_HARNESS_TEST:-}" != "1" ] && [ "${AGENT_HARNESS_KPI_DETACHED:-}" !
   exit 0
 fi
 
-HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.4.48}"
+HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.6.1}"
 TRANSCRIPT_MAX=8388608
 
 log="${AGENT_HARNESS_KPI_LOG:-}"
@@ -171,6 +171,23 @@ note_mark() {
 GIT_CALLS=0
 GIT_CALL_MAX=12
 GIT_Q=""
+GIT_Q_TIMEOUT=5
+if [ "${AGENT_HARNESS_TEST:-}" = "1" ] && [[ "${AGENT_HARNESS_GIT_Q_TIMEOUT:-}" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+  GIT_Q_TIMEOUT="$AGENT_HARNESS_GIT_Q_TIMEOUT"
+fi
+
+# On Windows a plain kill stops only the shell handle; taskkill /T ends the native process tree.
+kill_tree() {
+  local winpid
+  if [ -r "/proc/$1/winpid" ] && command -v taskkill >/dev/null 2>&1; then
+    winpid="$(cat "/proc/$1/winpid" 2>/dev/null)"
+    winpid="${winpid%$'\r'}"
+    if [ -n "$winpid" ] && taskkill //F //T //PID "$winpid" >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+  kill "$1" 2>/dev/null
+}
 
 git_q() {
   local out pid rc watch child
@@ -181,8 +198,8 @@ git_q() {
   git "$@" >"$out" 2>/dev/null &
   pid=$!
   (
-    sleep 1
-    kill "$pid" 2>/dev/null
+    sleep "$GIT_Q_TIMEOUT"
+    kill_tree "$pid"
   ) &
   watch=$!
   wait "$pid"
@@ -191,10 +208,11 @@ git_q() {
   if [ -n "$child" ]; then
     kill $child 2>/dev/null || true
   fi
-  kill "$watch" 2>/dev/null || true
+  kill_tree "$watch" 2>/dev/null || true
   wait "$watch" 2>/dev/null || true
   if [ "$rc" -eq 0 ]; then
     IFS= read -r GIT_Q <"$out" || true
+    GIT_Q="${GIT_Q%$'\r'}"
   fi
   rm -f "$out"
   return "$rc"
@@ -801,10 +819,12 @@ project_hook_registered() {
 }
 
 project_hook_owns_emit() {
-  local self top proj pdir
+  local self top proj pdir home_real
   self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P 2>/dev/null)" || return 1
+  home_real="$(cd "${HOME:-}" 2>/dev/null && pwd -P)" || home_real="${HOME:-}"
   case "$self" in
-    "${HOME:-}/.claude/hooks" | "${HOME:-}/.config/opencode/scripts/agent-harness/hooks") ;;
+    "${HOME:-}/.claude/hooks" | "${HOME:-}/.config/opencode/scripts/agent-harness/hooks" | \
+    "$home_real/.claude/hooks" | "$home_real/.config/opencode/scripts/agent-harness/hooks") ;;
     *) return 1 ;;
   esac
   git_q rev-parse --show-toplevel || return 1

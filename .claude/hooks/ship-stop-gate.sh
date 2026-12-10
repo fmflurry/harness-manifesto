@@ -4,6 +4,8 @@
 # A bounded goal wait, or a still-running background test, review, or subagent, is not counted.
 # Fails open when GitHub is unreadable.
 set -u
+_hook_src="${BASH_SOURCE[0]//\\//}"
+case "$_hook_src" in */*) _hook_dir="${_hook_src%/*}" ;; *) _hook_dir=. ;; esac
 INPUT="$(cat 2>/dev/null || true)"
 ROOT="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
 [ -n "$ROOT" ] || ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -18,7 +20,7 @@ gh_cmd() {
   local bin
   bin="$(type -P "$GH" 2>/dev/null)" || bin="$GH"
   case "$bin" in
-    /*) if [ -f "$ROOT/.envrc" ] && command -v direnv >/dev/null 2>&1; then direnv exec "$ROOT" "$bin" "$@"; else "$bin" "$@"; fi ;;
+    /*|[A-Za-z]:/*|[A-Za-z]:\\*) if [ -f "$ROOT/.envrc" ] && command -v direnv >/dev/null 2>&1; then direnv exec "$ROOT" "$bin" "$@"; else "$bin" "$@"; fi ;;
     *) "$bin" "$@" ;;
   esac
 }
@@ -29,7 +31,7 @@ LOCAL_SHA=""
 
 [ -f "$STATE_DIR/autonomy.on" ] || exit 0
 # shellcheck source=goal-state.sh
-. "${BASH_SOURCE[0]%/*}/goal-state.sh"
+. "$_hook_dir/goal-state.sh"
 goal_scope_select "${CLAUDE_PROJECT_DIR:-$PWD}" "$PWD"
 goal_bind_file "$STATE_DIR"
 notify() {
@@ -58,7 +60,7 @@ reg_mirror() {
   if jq "$@" "$f" >"$tmp"; then mv "$tmp" "$f"; else rm -f "$tmp"; fi
 }
 kpi_ship() {
-  local k="${BASH_SOURCE[0]%/*}/kpi-emit.sh"
+  local k="$_hook_dir/kpi-emit.sh"
   [ -f "$k" ] || return 0
   "$k" ship "$@" >/dev/null 2>&1 || true
 }
@@ -239,7 +241,7 @@ if [ -z "$pr" ]; then
 else
   reason="PR #$pr is not merged: wait for checks to pass, then run agent-harness ship-merge $pr"
 fi
-memory_lint="${BASH_SOURCE[0]%/*}/memory-lint.sh"
+memory_lint="$_hook_dir/memory-lint.sh"
 if [ -f "$memory_lint" ] && ! memory_out="$(bash "$memory_lint" "${WT_PATH:-${CLAUDE_PROJECT_DIR:-$PWD}}" 2>&1 >/dev/null)"; then
   reason="memory-lint failed, fix docs/memory before the merge: $(printf '%s\n' "$memory_out" | grep -v 'warning:' | head -n 5 | tr '\n' ' ')| $reason"
 fi

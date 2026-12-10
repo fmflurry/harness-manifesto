@@ -292,6 +292,15 @@ Tag each item with [Finding tags](#finding-tags). A measurable or exploitable sl
 - **Unoptimized images** — Large images without compression or lazy loading
 - **Synchronous I/O** — Blocking operations in async contexts
 
+### Cross-Platform / Windows Harness (Important)
+
+When reviewing changes to `.claude/`, `.opencode/`, `scripts/`, `.github/workflows/`, `.gitattributes`, or any shell/Node tooling, verify `rules/common/windows-cross-platform.md`:
+
+- **Paths** — JS/TS uses `path.join`/`path.resolve`/`os.devNull` (never hardcoded `/` or `/dev/null`); bash accepts `[A-Za-z]:/*|[A-Za-z]:\\*` alongside `/*`; Claude hooks anchor on `$CLAUDE_PROJECT_DIR`.
+- **Line endings** — `.gitattributes` keeps `eol=lf` by default (`eol=crlf` only for `.bat`/`.cmd`); hooks strip `\r`; tests normalize CRLF.
+- **Processes & signals** — Native Node APIs over `sh -c`/`rm -rf`; Git Bash hooks terminate native child trees (`kill_tree` + `taskkill //F //T //PID` via `/proc/$pid/winpid`), not bare `kill`.
+- **File locks & modes** — Handles closed before unlink/rename; `#!` `.sh` files committed with mode `100755`.
+
 ### Best Practices (Nit)
 
 - **TODO/FIXME without tickets** — TODOs should reference issue numbers

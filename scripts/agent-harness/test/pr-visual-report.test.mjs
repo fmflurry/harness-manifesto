@@ -123,7 +123,7 @@ test('hook allows git status', () => {
 
 test('hook blocks gh pr create without a visual report', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-body-'));
-  const body = path.join(dir, 'body.md');
+  const body = path.join(dir, 'body.md').replaceAll('\\', '/');
   fs.writeFileSync(body, '## Summary\n\nNothing to see.\n');
   const result = hookRun(`gh pr create --base feat/harness-kpis --title "feat: x" --body-file ${body}`, dir);
   assert.equal(decision(result), 'deny');
@@ -132,7 +132,7 @@ test('hook blocks gh pr create without a visual report', () => {
 
 test('hook allows gh pr create when the body file has the report', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-body-'));
-  const body = path.join(dir, 'body.md');
+  const body = path.join(dir, 'body.md').replaceAll('\\', '/');
   fs.writeFileSync(body, good);
   const result = hookRun(`gh pr create --body-file ${body}`, dir);
   assert.equal(result.status, 0);
@@ -181,7 +181,7 @@ test('check rejects a relative html link next to an absolute image', () => {
 
 test('hook blocks a gh wrapper that opens a pull request', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-body-'));
-  const body = path.join(dir, 'body.md');
+  const body = path.join(dir, 'body.md').replaceAll('\\', '/');
   fs.writeFileSync(body, '## Summary\n\nNothing to see.\n');
   const result = hookRun(`/opt/agent/bin/gh-isag pr create -R acme/app --base main --body-file ${body}`, dir);
   assert.equal(decision(result), 'deny');
@@ -190,7 +190,7 @@ test('hook blocks a gh wrapper that opens a pull request', () => {
 
 test('hook allows a gh wrapper when the body file has the report', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-body-'));
-  const body = path.join(dir, 'body.md');
+  const body = path.join(dir, 'body.md').replaceAll('\\', '/');
   fs.writeFileSync(body, good);
   const result = hookRun(`gh-work pr create --body-file ${body}`, dir);
   assert.equal(decision(result), null, result.stderr + result.stdout);
@@ -222,7 +222,7 @@ for (const [name, body] of [
 
 test('hook keeps relative links for an Azure DevOps pull request', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-body-'));
-  const body = path.join(dir, 'body.md');
+  const body = path.join(dir, 'body.md').replaceAll('\\', '/');
   fs.writeFileSync(body, relative);
   const result = hookRun(`az repos pr create --source-branch feat --target-branch main --title "feat: x" --description-file ${body}`, dir);
   assert.equal(decision(result), null, result.stderr + result.stdout);
@@ -240,7 +240,7 @@ test('hook allows az repos pr update without a description', () => {
 
 test('pr-report-check forwards to the hook', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-body-'));
-  const body = path.join(dir, 'body.md');
+  const body = path.join(dir, 'body.md').replaceAll('\\', '/');
   fs.writeFileSync(body, good);
   const result = bash(check, ['--body-file', body]);
   assert.equal(result.status, 0, result.stderr);

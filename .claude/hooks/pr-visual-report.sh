@@ -6,8 +6,10 @@
 # A PR create (and --check) also needs a fresh cop review of HEAD: see cop-review-gate.sh.
 set -f
 VISUAL_ALLOW_RELATIVE=0
+_hook_src="${BASH_SOURCE[0]//\\//}"
+case "$_hook_src" in */*) _hook_dir="${_hook_src%/*}" ;; *) _hook_dir=. ;; esac
 # shellcheck source=goal-state.sh
-. "${BASH_SOURCE[0]%/*}/goal-state.sh" 2>/dev/null || true
+. "$_hook_dir/goal-state.sh" 2>/dev/null || true
 
 say() { REASON="$1"; printf '%s\n' "$1" >&2; }
 
@@ -56,7 +58,7 @@ visual_ok() {
 }
 
 memory_ok() {
-  local lint="${BASH_SOURCE[0]%/*}/memory-lint.sh" out
+  local lint="$_hook_dir/memory-lint.sh" out
   [ -f "$lint" ] || return 0
   out="$(printf '%s\n' "$1" | bash "$lint" --body - "$2" 2>&1 >/dev/null)" && return 0
   say "$(printf '%s\n' "$out" | grep -v 'warning:' | head -n 5)"
@@ -64,7 +66,7 @@ memory_ok() {
 }
 
 cop_ok() {
-  local gate="${BASH_SOURCE[0]%/*}/cop-review-gate.sh" out head="${PR_SOURCE:-${PR_HEAD:-}}"
+  local gate="$_hook_dir/cop-review-gate.sh" out head="${PR_SOURCE:-${PR_HEAD:-}}"
   if [ ! -f "$gate" ]; then
     [ "${FMFLURRY_COP_GATE:-on}" = off ] && return 0
     say "pr-visual-report: cop-review-gate.sh is missing next to this hook; reinstall the harness"
@@ -82,7 +84,7 @@ cop_ok() {
 
 provenance_helper() {
   local candidate
-  for candidate in "${BASH_SOURCE[0]%/*}/../../scripts/agent-harness/pr-provenance.mjs" "${BASH_SOURCE[0]%/*}/../scripts/agent-harness/pr-provenance.mjs" "${HOME:-}/.config/opencode/scripts/agent-harness/pr-provenance.mjs" "${HOME:-}/.local/share/fmflurry-harness/pr-provenance.mjs"; do
+  for candidate in "$_hook_dir/../../scripts/agent-harness/pr-provenance.mjs" "$_hook_dir/../scripts/agent-harness/pr-provenance.mjs" "${HOME:-}/.config/opencode/scripts/agent-harness/pr-provenance.mjs" "${HOME:-}/.local/share/fmflurry-harness/pr-provenance.mjs"; do
     if [ -f "$candidate" ]; then printf '%s' "$candidate"; return; fi
   done
 }
@@ -183,7 +185,7 @@ read_body_file() {
     ''|'-'|*'..'*) say "pr-visual-report: body file must be a literal path inside the work tree"; return 1 ;;
   esac
   case "$f" in
-    /*) path="$f" ;;
+    /*|[A-Za-z]:/*|[A-Za-z]:\\*) path="$f" ;;
     *) path="$dir/$f" ;;
   esac
   [ -f "$path" ] || { say "pr-visual-report: cannot read body file $f"; return 1; }
@@ -407,7 +409,7 @@ resolve_cmd_dir() {
   [ "$cds" -eq 1 ] && [ "${TOKENS[$j]}" = cd ] && [ "${TOKENS[$((j + 2))]:-}" = "&&" ] || return 0
   [ "${t##*/}" = gh ] || [[ "${t##*/}" == gh-* ]] || return 0
   # bash resolves any other relative target through CDPATH (possibly exported), which the hook cannot see.
-  case "$d" in *'$'*) return 0 ;; /*) ;; ./* | ../* | . | ..) d="$HOOK_CWD/$d" ;; *) return 0 ;; esac
+  case "$d" in *'$'*) return 0 ;; /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;; ./* | ../* | . | ..) d="$HOOK_CWD/$d" ;; *) return 0 ;; esac
   d="$(cd "$d" 2>/dev/null && pwd -P)" && [ -n "$d" ] && CMD_DIR="$d"
   return 0
 }
@@ -484,7 +486,7 @@ looks_like_pr() {
 
 emit_deny() {
   local r="${1:-${REASON:-pr-visual-report: PR body failed the Visual report check}}"
-  local kpi="${BASH_SOURCE[0]%/*}/kpi-emit.sh"
+  local kpi="$_hook_dir/kpi-emit.sh"
   [ -f "$kpi" ] && "$kpi" guard_block "guard=pr-visual-report" >/dev/null 2>&1 || true
   [ -n "${REASON:-}" ] || printf '%s\n' "$r" >&2
   if command -v jq >/dev/null 2>&1; then

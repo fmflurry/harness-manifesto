@@ -13,6 +13,9 @@ import {
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const emit = path.join(repo, '.claude/hooks/kpi-emit.sh');
+const configVersion = JSON.parse(
+  fs.readFileSync(path.join(repo, 'scripts/cursor-plugin/config.json'), 'utf8'),
+).version;
 
 function tmpdir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-'));
@@ -51,7 +54,7 @@ test('kpi-emit appends a stamped event and drops prompt text', () => {
   assert.equal(lines[0].tool_name, 'Bash');
   assert.equal(lines[0].session_id, 'sess-1');
   assert.equal(lines[0].tokens, null);
-  assert.equal(lines[0].harness_version, '0.4.48');
+  assert.equal(lines[0].harness_version, configVersion);
   assert.match(lines[0].ts, /^\d{4}-\d{2}-\d{2}T/);
   assert.equal(JSON.stringify(lines[0]).includes('super-secret-token'), false);
   assert.equal(JSON.stringify(lines[0]).includes('tool_input'), false);
@@ -97,10 +100,8 @@ test('kpi-emit records Claude token totals and leaves Cursor tokens null', () =>
 });
 
 test('version stamp matches the cursor plugin', () => {
-  const config = JSON.parse(fs.readFileSync(path.join(repo, 'scripts/cursor-plugin/config.json'), 'utf8'));
   const script = fs.readFileSync(emit, 'utf8');
-  assert.equal(config.version, '0.4.48');
-  assert.match(script, new RegExp(`AGENT_HARNESS_VERSION:-${config.version}`));
+  assert.match(script, new RegExp(`AGENT_HARNESS_VERSION:-${configVersion.replaceAll('.', '\\.')}`));
 });
 
 test('report aggregates fixtures and flags a small sample', () => {
@@ -184,8 +185,9 @@ test('gh outcome mapping does not invent missing checks or tokens', () => {
 test('report command reads a fixture log offline', () => {
   const home = tmpdir();
   const log = path.join(home, 'events.jsonl');
+  const recentTs = new Date(Date.now() - 86_400_000).toISOString().replace('.000Z', 'Z');
   fs.writeFileSync(log, `${JSON.stringify({
-    ts: '2026-10-20T00:00:00Z', kind: 'session_start', variant: 'monolith', tool: 'claude',
+    ts: recentTs, kind: 'session_start', variant: 'monolith', tool: 'claude',
     repo: 'o/r', branch: 'm', session_id: 'm1', tokens: null, harness_version: '0.4.17',
   })}\n`);
   let out = '';

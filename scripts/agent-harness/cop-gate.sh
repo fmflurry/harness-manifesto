@@ -1,7 +1,9 @@
 #!/bin/bash -p
 # cop-gate.sh mark|status|eol [options]: record or check the pre-PR cop review (see cop-review-gate.sh).
 set -euo pipefail
-here="$(CDPATH= cd -P -- "${BASH_SOURCE[0]%/*}" && builtin pwd -P)"
+_src="${BASH_SOURCE[0]//\\//}"
+case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
+here="$(CDPATH= cd -P -- "$_dir" && builtin pwd -P)"
 hook=""
 for c in \
   "$here/../../.claude/hooks/cop-review-gate.sh" \

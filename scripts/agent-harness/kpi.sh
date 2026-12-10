@@ -1,7 +1,9 @@
 #!/bin/bash -p
 # kpi report: Conductor vs Monolith. kpi feature: one repo+branch, and its PR once known.
 set -euo pipefail
-dir="$(builtin cd -P "${BASH_SOURCE[0]%/*}" && builtin pwd -P)"
+_src="${BASH_SOURCE[0]//\\//}"
+case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
+dir="$(builtin cd -P "$_dir" && builtin pwd -P)"
 node="$(type -P node || true)"
 [ -n "$node" ] || { echo "kpi: node is required" >&2; exit 1; }
 cmd="${1:-report}"

@@ -1,7 +1,9 @@
 #!/bin/bash -p
 # pr-report-check.sh [--body-file path]: exit 0 when the PR body has a valid ## Visual report section.
 set -euo pipefail
-here="$(CDPATH= cd -P -- "${BASH_SOURCE[0]%/*}" && builtin pwd -P)"
+_src="${BASH_SOURCE[0]//\\//}"
+case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
+here="$(CDPATH= cd -P -- "$_dir" && builtin pwd -P)"
 hook=""
 for c in \
   "$here/../../.claude/hooks/pr-visual-report.sh" \

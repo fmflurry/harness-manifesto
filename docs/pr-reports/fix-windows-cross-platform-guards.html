@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windows Cross-Platform Harness Guards</title>
+<style>
+  :root { --bg:#FAF6EE; --card:#FFFDF8; --ink:#2B2620; --muted:#6B6257; --line:#E4DCCD; --ok:#3F7D4E; --no:#B0413E; --accent:#8A5A2B; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font: 16px/1.5 Georgia, "Iowan Old Style", "Times New Roman", serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 28px 40px; }
+  h1 { font-size: 30px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  .card h2 { font-size: 18px; margin: 0 0 10px; color: var(--accent); }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+  .step { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: #fff; font-size: 14px; }
+  .step.gate { border-color: var(--accent); background: #F6EBDD; font-weight: bold; }
+  .step.bad { border-color: var(--no); color: var(--no); }
+  .arrow { color: var(--muted); }
+  ul { margin: 6px 0 0 18px; padding: 0; }
+  li { margin: 3px 0; font-size: 15px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: normal; }
+  .deny { color: var(--no); font-weight: bold; }
+  .pass { color: var(--ok); font-weight: bold; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: #F1EADF; padding: 0 4px; border-radius: 4px; }
+  .wide { grid-column: 1 / -1; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } main { padding: 20px 14px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Windows Cross-Platform Harness Guards</h1>
+  <p class="sub">Closes Windows Git Bash regressions in hooks, enforces LF line endings and executable modes, and expands blocking Windows CI coverage.</p>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Root Causes Fixed</h2>
+      <ul>
+        <li><code>kpi-emit.sh</code>: plain <code>kill</code> left orphan native <code>git.exe</code> trees on Windows; <code>kill_tree</code> now terminates <code>/proc/$pid/winpid</code> via <code>taskkill //F //T //PID</code> with a 5s <code>GIT_Q_TIMEOUT</code> and CR stripping.</li>
+        <li><code>pr-visual-report.sh</code> &amp; <code>cop-review-gate.sh</code>: drive-letter paths (<code>C:/...</code>, <code>C:\...</code>) and worktree markers now resolve as absolute paths and strip trailing <code>\r</code>.</li>
+        <li><code>ship-stop-gate.sh</code>, <code>lib.sh</code>, <code>report.sh</code>: accept Windows drive-letter paths alongside <code>/*</code>.</li>
+        <li>Four tracked <code>#!</code> shell scripts were <code>100644</code> and are restored to <code>100755</code>.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>Repository Guardrails</h2>
+      <div class="flow">
+        <span class="step gate">.gitattributes</span><span class="arrow">→</span>
+        <span class="step gate">check-script-modes.sh</span><span class="arrow">→</span>
+        <span class="step gate">windows-cross-platform.md</span><span class="arrow">→</span>
+        <span class="step gate">windows-latest CI</span>
+      </div>
+      <ul>
+        <li><code>.gitattributes</code>: <code>eol=lf</code> default and <code>*.sh text eol=lf</code>; CRLF reserved for <code>*.bat</code>/<code>*.cmd</code>.</li>
+        <li><code>common/windows-cross-platform</code> rule + <code>code-reviewer</code> checklist + <code>coder</code> pointer.</li>
+        <li><code>windows-cross-platform.test.mjs</code> covers drive-letter paths, CRLF, worktrees, orphan git trees, and modes.</li>
+      </ul>
+    </section>
+
+    <section class="card wide">
+      <h2>CI Matrix Coverage (<code>git-guard.yml</code>)</h2>
+      <table>
+        <thead>
+          <tr><th>Check</th><th>Linux / macOS</th><th>Windows Git Bash (<code>windows-latest</code>)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>check-portable-symlinks.sh</code> &amp; <code>check-script-modes.sh</code></td><td class="pass">Enforced</td><td class="pass">Enforced</td></tr>
+          <tr><td><code>windows-cross-platform.test.mjs</code></td><td class="pass">Enforced</td><td class="pass">Enforced</td></tr>
+          <tr><td><code>RUN_ONLY=guard</code> &amp; <code>test-hooks.sh</code></td><td class="pass">Enforced</td><td class="pass">Enforced</td></tr>
+          <tr><td><code>pr-visual-report</code>, <code>cop-review-gate</code>, <code>kpi-worktree</code>, <code>kpi-feature</code></td><td class="pass">Enforced (full suite)</td><td class="pass">Enforced (Node 22)</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+</body>
+</html>
