@@ -780,3 +780,25 @@ test('report dedupes identical guard blocks and keeps different guards', () => {
   const report = aggregate(events);
   assert.equal(report.variants.monolith.guard_blocks, 2);
 });
+
+test('kpi-emit accepts agy as a host and leaves tokens null', () => {
+  const home = tmpdir();
+  const log = path.join(home, 'agy.jsonl');
+  const payload = JSON.stringify({
+    hook_event_name: 'SessionStart',
+    session_id: 'agy-sess-1',
+    source: 'startup',
+    usage: { input_tokens: 10, output_tokens: 20 },
+  });
+  const ran = spawnSync('bash', [emit], {
+    encoding: 'utf8',
+    input: payload,
+    env: { ...emitEnv(home, log), AGENT_HARNESS_TOOL: 'agy' },
+  });
+  assert.equal(ran.status, 0, ran.stderr);
+  const event = JSON.parse(fs.readFileSync(log, 'utf8'));
+  assert.equal(event.kind, 'session_start');
+  assert.equal(event.tool, 'agy');
+  assert.equal(event.tokens, null);
+});
+
