@@ -28,7 +28,7 @@ function cleanGitEnv(extra = {}) {
   );
   return {
     ...base,
-    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_GLOBAL: '',
     GIT_CONFIG_NOSYSTEM: '1',
     AGENT_HARNESS_KPI: '0',
     FMFLURRY_MEMORY: 'off',

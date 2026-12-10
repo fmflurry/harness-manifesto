@@ -4,7 +4,7 @@ Harness hooks, scripts, and tests run on Linux, macOS, and Windows (Git Bash / M
 
 ## Paths (Important)
 
-- **JS/TS:** Build and resolve filesystem paths with `path.join` / `path.resolve` / `os.tmpdir()` / `os.devNull`. Never hardcode `/`, `/tmp`, or `/dev/null`, and never assume POSIX separators.
+- **JS/TS:** Build and resolve filesystem paths with `path.join` / `path.resolve` / `os.tmpdir()` / `os.devNull`. Never hardcode `/`, `/tmp`, or `/dev/null`, and never assume POSIX separators. To disable global git config cross-platform, pass `GIT_CONFIG_GLOBAL: ""` (Git for Windows rejects `\\.\nul`).
 - **Bash hooks & scripts:** Match absolute paths with `/*|[A-Za-z]:/*|[A-Za-z]:\\*`, never `/*` alone. Convert Windows paths with `cygpath -u` before passing them to POSIX utilities or `cd`.
 - **Hook registration:** Anchor repo-local Claude hooks on `"$CLAUDE_PROJECT_DIR/.claude/..."`, never `./.claude/...` or `.claude/...`.
 - **Symlinks:** Never commit tracked symlinks with absolute targets, and guard symlink creation in tests when running on Windows runners without Developer Mode.
