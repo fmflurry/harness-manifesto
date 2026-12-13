@@ -133,3 +133,20 @@ test('cursor uninstall leaves a wrapper that points somewhere else', () => {
   assert.match(removed.stdout, /left .* in place/);
   assert.equal(fs.readFileSync(link, 'utf8'), '#!/bin/bash\necho foreign\n');
 });
+
+test('fresh standalone CLI runs all installed evals and writes one row per case', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ah-eval-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const bin = path.join(home, 'bin');
+  const installed = bash(home, bin, installBody);
+  assert.equal(installed.status, 0, installed.stderr);
+  const cli = path.join(home, 'share/fmflurry-harness/scripts/agent-harness/eval-run.mjs');
+  const run = spawnSync(process.execPath, [cli, '--log', 'results.jsonl'], {
+    cwd: home, encoding: 'utf8', env: { ...process.env, HOME: home },
+  });
+  assert.equal(run.status, 0, run.stderr || run.stdout);
+  const rows = fs.readFileSync(path.join(home, 'results.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(rows.length, 20);
+  assert.equal(new Set(rows.map(row => row.variant + '/' + row.task)).size, 20);
+  assert.ok(rows.every(row => row.pass && row.mode === 'checker'));
+});

@@ -406,7 +406,11 @@ agent-harness eval
 agent-harness eval --run-model
 ```
 
-`agent-harness eval` rejoue `evals/tasks/*.yaml` (bugfix, feature, refactor, ajout de test, CI, docs, et le déclencheur du skill `fix-ci`) dans un worktree et un HOME isolés, une fois par variante. Le mode par défaut n'appelle aucun modèle : il vérifie les vérificateurs et le routage des skills. `--run-model` exige `AGENT_HARNESS_EVAL_CMD` et lance un agent Cursor par tâche et par variante (`grok-4.7-medium`, ou `AGENT_HARNESS_EVAL_MODEL`). La suite livrée fait 10 tâches × 2 variantes, 20 sessions. Les résultats rejoignent le même journal.
+`agent-harness eval` exécute dix tâches pour chacune des variantes Conductor et Monolith. Le mode par défaut fonctionne hors ligne. Il vérifie l’état initial, applique la solution de référence et contrôle le résultat. Le test ajouté doit aussi détecter trois implémentations erronées. Le cas de routage compare les noms et descriptions des skills. Ce mode valide la suite et son installation. Utiliser `--suite <répertoire>` pour des tâches et fixtures de confiance. Le contrôle `json-match review.json` compare le JSON soumis au fichier de référence caché `gold/review.json` par valeur.
+
+`--run-model` appelle l’adaptateur défini par `AGENT_HARNESS_EVAL_CMD` pour chaque tâche et chaque variante, y compris le routage. L’adaptateur travaille dans un worktree Git et un HOME temporaires. Il charge la variante `AGENT_HARNESS_VARIANT`, soumet `AGENT_HARNESS_EVAL_PROMPT` au modèle `AGENT_HARNESS_EVAL_MODEL` (`grok-4.7-medium` par défaut) et écrit les observations en JSON dans le fichier indiqué par `AGENT_HARNESS_EVAL_RESULT`. Pour le routage, la valeur de `skill` doit provenir de la trace des outils de l’agent. Une valeur absente ou incorrecte fait échouer le cas.
+
+Pour comparer les variantes, fournir les valeurs effectives de `model`, `variant` et `config_sha256` (64 caractères hexadécimaux minuscules). Le moteur rejette un modèle ou une variante différents de ceux demandés et signale les données incomplètes. Les champs `tool` (claude, opencode ou cursor), `tokens` et `tool_calls` sont facultatifs. Chaque cas ajoute un événement eval_result au journal KPI. Utiliser `--log <chemin>` pour isoler les résultats.
 
 <a id="mesurer-fr"></a>
 

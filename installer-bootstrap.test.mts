@@ -678,6 +678,16 @@ test("non-interactive monolith install overlays both targets and leaves conducto
 
     assert.equal(result.status, 0, output);
     const installed = JSON.parse(readFileSync(join(projectDir, ".opencode", "opencode.jsonc"), "utf8"));
+    for (const target of [".claude", ".opencode"]) {
+      const cli = join(projectDir, target, "scripts/agent-harness/eval-run.mjs");
+      const log = join(tmpRoot, target + "-eval.jsonl");
+      const check = spawnSync(process.execPath, [cli, "--log", log], {
+        cwd: projectDir, encoding: "utf8", env: { ...process.env, HOME: homeDir },
+      });
+      assert.equal(check.status, 0, target + check.stderr + check.stdout);
+      assert.match(check.stdout, /20\/20 passed/);
+      assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 20);
+    }
     assert.equal(installed.default_agent, "main");
     assert.equal(installed.agent.conductor, undefined);
     assert.equal(installed.agent.cop?.tools?.write, false);

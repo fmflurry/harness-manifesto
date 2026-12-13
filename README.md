@@ -429,7 +429,11 @@ agent-harness eval
 agent-harness eval --run-model
 ```
 
-`agent-harness eval` replays `evals/tasks/*.yaml` (bugfix, feature, refactor, test add, CI, docs, and the `fix-ci` skill trigger) in an isolated worktree and HOME, once per variant. The default mode calls no model: it checks the checkers and skill routing. `--run-model` requires `AGENT_HARNESS_EVAL_CMD` and runs one Cursor agent per task per variant (`grok-4.7-medium`, or `AGENT_HARNESS_EVAL_MODEL`). The shipped suite is 10 tasks × 2 variants, 20 sessions. Results join the same journal.
+`agent-harness eval` runs ten tasks under each of Conductor and Monolith. The default checker runs offline. It verifies the starting state, overlays the reference solution and checks the result. The test-writing task must also detect three faulty implementations. The routing case scores installed skill names and descriptions. Use the checker to validate the suite and its installation. Pass `--suite <directory>` for trusted custom tasks and fixtures. A `json-match review.json` check compares the submitted JSON with the hidden `gold/review.json` by value.
+
+`--run-model` calls the adapter in `AGENT_HARNESS_EVAL_CMD` once for every task and variant, including routing. The adapter runs in a temporary Git worktree with a temporary HOME. Load the harness selected by `AGENT_HARNESS_VARIANT`, send `AGENT_HARNESS_EVAL_PROMPT` to `AGENT_HARNESS_EVAL_MODEL` (default `grok-4.7-medium`), and write observed metadata as JSON to the path in `AGENT_HARNESS_EVAL_RESULT`. For routing, `skill` must come from the agent's tool trace. A missing or incorrect skill fails that case.
+
+Report the effective `model`, `variant` and `config_sha256` (64 lowercase hex characters) to support comparisons. The runner rejects mismatched model or variant values and warns when configuration evidence is incomplete. Optional fields are `tool` (claude, opencode or cursor), `tokens` and `tool_calls`. Supply only observed values. Each case appends an eval_result event to the KPI journal. Use `--log <path>` for isolated runs.
 
 <a id="mesurer-fr"></a>
 

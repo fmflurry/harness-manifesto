@@ -14,6 +14,7 @@ shell-snapshots/
 stats-cache.json
 statsig/
 tasks/
+!evals/tasks/
 telemetry/
 todos/
 plugins/cache/
