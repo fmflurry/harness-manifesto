@@ -28,8 +28,7 @@ agent-harness ship-init --adopt <pr>                                  # resume a
   survives the worktree. `slug` is the registry file name: `ship-init` prints `slug=<slug>` on stderr (the worktree path
   is the only thing on stdout), and `agent-harness report` accepts the slug or the branch.
 - It writes a fresh goal file for that worktree and branch under `<main>/.claude/state/goals/<hash>.json`. The hash is
-  the git common directory, the worktree path, and the branch (`detached` when HEAD is detached). `autonomy.on` stays
-  at `<main>/.claude/state/autonomy.on`. `goal pr|sha|review|wait|escalate|reset` follow the checkout they run in, so
+  the git common directory, the worktree path, and the branch (`detached` when HEAD is detached). Session adoption lives inside that goal file. `goal pr|sha|review|wait|escalate|reset` follow the checkout they run in, so
   run them in `<wt>`. `ship-merge` and `cleanup` take a PR and update the registered worktree's file. A second
   `ship-init` writes the new checkout's file and leaves the first goal's file alone. An old unkeyed `goal.json` is
   renamed to `goal.shared.quarantine.json` and is not applied to the current branch.
@@ -37,12 +36,12 @@ agent-harness ship-init --adopt <pr>                                  # resume a
 - Read the registry for `path` before dispatching any subagent. Do not infer the path from the branch name.
 - Never reuse a branch that already has an open PR you did not create. Use `--adopt` for an existing PR of this goal. After `--adopt` on a draft PR, run `gh pr ready <pr>` before `ship-merge`.
 
-Worktree creation is allowed while the autonomy flag is on (autonomy rule, rule d). Removing a worktree is never done
+Worktree creation is allowed within the authorized shipping scope. Removing a worktree is never done
 by this stage.
 
 ## 1. Clarify
 
-- Ask one AskUserQuestion round. Ask only load-bearing questions: the ones whose answer changes which files
+- If necessary, ask one round of load-bearing questions: the ones whose answer changes which files
   get touched or which path gets taken. Each question gets 2 to 3 options, with the recommended one first.
 - Questions must not depend on each other. If one answer would change whether another is needed, fold them
   into one question.
@@ -51,6 +50,9 @@ by this stage.
   in the PR under `## Locked decisions`.
 
 ## 2. Set the goal
+
+Skip `goal set` if the active goal is already correct. Replacing it clears session adoption.
+Only the user may opt into autonomy after this step.
 
 ```bash
 agent-harness goal set "<goal text>" \
@@ -88,7 +90,8 @@ the last ~15 lines of each output, or state `n/a — <reason>`.
 | Case | What to run |
 |---|---|
 | `verify` key set in `.claude/agent-harness.json` | Run each listed command, in order, from `<wt>` |
-| No `verify` key | Use the verification-gate detection for the project type (`.claude/rules/common/verification-gate.md`) |
+| `verificationPolicy: "ci-first"` | Run focused checks locally and verify required CI on the exact pushed commit. Report pending results. |
+| No explicit recipe | Follow the local command matrix in the `verification-gate` skill |
 | Docs only | `n/a — docs only` |
 
 Lint and format failures block the same way build failures do. Fix the diff, then re-run. Two failed passes that do
@@ -261,7 +264,7 @@ agent-harness ship-merge <n> --confirmed  # interactive mode, after the user say
 `ship-merge` is the only merge path. It refuses unless all of these hold (the full rail list is in the
 "Autonomous mode" section of this repo's README):
 
-- the autonomy flag is on, or `--confirmed` is passed
+- the current session owns the active goal and its linked PR on this branch, or a human authorized `--confirmed`
 - the PR targets `<base>` and is not a draft
 - every `requiredChecks` entry passed on the head, and no other check run failed or is pending. A check
   GitHub Actions refused to start because the account is out of budget counts only when the goal records a passing

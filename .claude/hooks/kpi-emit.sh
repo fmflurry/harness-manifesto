@@ -25,7 +25,7 @@ if [ "${AGENT_HARNESS_TEST:-}" != "1" ] && [ "${AGENT_HARNESS_KPI_DETACHED:-}" !
   exit 0
 fi
 
-HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.7.1}"
+HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.7.2}"
 TRANSCRIPT_MAX=8388608
 
 log="${AGENT_HARNESS_KPI_LOG:-}"
@@ -784,6 +784,10 @@ if [ "$kind" = session_bind ] || [ "$attr_explicit" = 1 ]; then
 elif lookup_binding "$session"; then
   repo="$BIND_REPO"
   branch="$BIND_BRANCH"
+elif [ "$kind" = eval_result ] && [ "${AGENT_HARNESS_TEST:-}" = 1 ]; then
+  # The runner emits from a temporary parent outside both fixture checkouts.
+  repo=unknown
+  branch=unknown
 else
   repo="$(read_repo)"
   branch="$(read_branch)"
@@ -843,7 +847,7 @@ project_hook_owns_emit() {
   done
   return 1
 }
-if project_hook_owns_emit; then
+if [ "${AGENT_HARNESS_KPI_DISPATCHED:-}" != 1 ] && project_hook_owns_emit; then
   echo "kpi-emit: skipped, project hook is registered" >&2
   exit 0
 fi

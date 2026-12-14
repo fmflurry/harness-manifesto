@@ -99,7 +99,7 @@ for candidate in chromium chromium-browser google-chrome google-chrome-stable; d
     break
   fi
 done
-if [ -z "$chrome_bin" ]; then
+if [ -z "$chrome_bin" ] && [ "${SHOW_ME_PATH_ONLY:-}" != 1 ]; then
   for candidate in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
     "/Applications/Chromium.app/Contents/MacOS/Chromium"; do
     if [ -x "$candidate" ]; then

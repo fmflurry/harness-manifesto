@@ -47,12 +47,43 @@ function fingerprint(root) {
 }
 
 function resolveMetadata(target) {
+  // A checkout without installer metadata has no upstream release identity.
+  // Record the last project harness commit and mark local modifications.
+  if (process.env.HARNESS_PROVENANCE_SCOPE === 'local' && !fs.existsSync(path.join(target, metadataName))) {
+    const git = (...args) => {
+      const result = spawnSync('git', args, { cwd: target, encoding: 'utf8' });
+      if (result.status !== 0) fail('cannot identify project harness');
+      return result.stdout.trim();
+    };
+    const revision = git('log', '-1', '--format=%H', '--', '.');
+    const changed = git('status', '--porcelain', '--', '.');
+    return { version: '0.0.0-project', sha: revision + (changed ? '-dirty' : '') };
+  }
   const metadata = JSON.parse(fs.readFileSync(path.join(target, metadataName), 'utf8'));
   const dirty = metadata.sourceDirty || fingerprint(metadata.assetRoot || target) !== metadata.fingerprint;
   return { version: metadata.version, sha: metadata.sha + (dirty ? '-dirty' : '') };
 }
 
-if (process.argv[2] === 'setup') {
+const launcher = hook => `#!/bin/sh\nexec node "$(dirname "$0")/../commit-provenance.mjs" run-hook ${hook} "$@"\n`;
+
+if (process.argv[2] === 'init-project') {
+  // Publish a complete set in one rename, even when two sessions start together.
+  const parent = path.dirname(self);
+  const dir = path.join(parent, 'git-hooks');
+  const temp = fs.mkdtempSync(path.join(parent, '.git-hooks-'));
+  try {
+    // Git for Windows runs POSIX hooks even without symlink privileges.
+    for (const hook of hooks) {
+      fs.writeFileSync(path.join(temp, hook), launcher(hook), { mode: 0o755, flag: 'wx' });
+    }
+    fs.writeFileSync(path.join(temp, '.gitignore'), '*\n', { flag: 'wx' });
+    try { fs.renameSync(temp, dir); } catch (error) {
+      if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+} else if (process.argv[2] === 'setup') {
   const dir = path.join(process.argv[3], 'scripts/agent-harness/git-hooks');
   fs.mkdirSync(dir, { recursive: true });
   // Relative so the links keep working when the target is copied, moved or committed by a project.
@@ -64,7 +95,11 @@ if (process.argv[2] === 'setup') {
     try { current = fs.readlinkSync(dest); } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'EINVAL') throw error; }
     if (current === link) continue;
     fs.rmSync(dest, { force: true });
-    fs.symlinkSync(link, dest);
+    if (process.platform === 'win32') {
+      fs.writeFileSync(dest, launcher(hook), { mode: 0o755, flag: 'wx' });
+    } else {
+      fs.symlinkSync(link, dest);
+    }
   }
   // Generated per machine: a self-ignoring dir keeps project repos from versioning it.
   // Removed first and created exclusively so a planted symlink cannot redirect the write.
@@ -98,7 +133,7 @@ if (process.argv[2] === 'setup') {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 } else {
-  const hook = path.basename(process.argv[1]);
+  const hook = process.argv[2] === 'run-hook' ? process.argv.splice(2, 2)[1] : path.basename(process.argv[1]);
   if (!hooks.includes(hook)) fail('invalid hook');
   const index = Number(process.env.HARNESS_HOOK_CONFIG_INDEX);
   if (!Number.isSafeInteger(index) || index < 0) fail('missing hook configuration');

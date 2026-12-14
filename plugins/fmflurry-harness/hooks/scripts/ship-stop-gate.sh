@@ -32,11 +32,9 @@ DEFAULT_TOKEN_BUDGET=40000000
 WT_PATH=""
 LOCAL_SHA=""
 
-[ -f "$STATE_DIR/autonomy.on" ] || exit 0
 # shellcheck source=goal-state.sh
 . "$_hook_dir/goal-state.sh"
-goal_scope_select "${CLAUDE_PROJECT_DIR:-$PWD}" "$PWD"
-goal_bind_file "$STATE_DIR"
+goal_session_active "$INPUT" "$STATE_DIR" || exit 0
 notify() {
   local dir="$HARNESS_HOME" ah
   [ "${AGENT_HARNESS_TEST:-}" != 1 ] || dir="${AGENT_HARNESS_DIR:-$dir}"
@@ -68,8 +66,8 @@ kpi_ship() {
   "$k" ship "$@" >/dev/null 2>&1 || true
 }
 escalate() {
-  goal_update --arg r "$1" '.status = "escalated" | .reason = $r | .gate = "escalated" | .gate_reason = $r'
-  reg_mirror --arg r "$1" '.status = "escalated" | .reason = $r'
+  goal_update --arg r "$1" 'del(.autonomy) | .status = "escalated" | .reason = $r | .gate = "escalated" | .gate_reason = $r'
+  reg_mirror --arg r "$1" 'del(.autonomy) | .status = "escalated" | .reason = $r'
   kpi_ship outcome=escalated ${pr:+pr=$pr}
   notify failure "$1: $(goal_get '.goal')" "$(goal_get '.pr // empty')" || true
 }
@@ -256,7 +254,7 @@ if [ -n "$pr" ]; then
   fi
 fi
 if [ "$state" = MERGED ]; then
-  goal_update '.status = "done" | del(.gate, .gate_reason)'
+  goal_update '.status = "done" | del(.autonomy, .gate, .gate_reason)'
   reg_mirror '.status = "done"'
   kpi_ship outcome=merged ${pr:+pr=$pr}
   notify "done" "PR #$pr merged" "$pr" || true

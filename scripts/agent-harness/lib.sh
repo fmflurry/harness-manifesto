@@ -25,7 +25,7 @@ else
   GH="$(type -P gh || echo gh)"
   ORCA="$(type -P orca || true)"
 fi
-# autonomy.on stays in the main checkout. Goal state is one file per worktree and branch.
+# The main checkout stores goals by repository, worktree and branch.
 ROOT="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p' || true)"
 [ -n "$ROOT" ] || ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
 DEFAULT_STATE_DIR="$ROOT/.claude/state"
@@ -38,7 +38,7 @@ fi
 # shellcheck source=scripts/agent-harness/goal-state.sh
 . "$HARNESS_DIR/goal-state.sh"
 goal_scope_select "${CLAUDE_PROJECT_DIR:-$PWD}" "$PWD"
-goal_bind_file "$STATE_DIR"
+goal_bind_file "$STATE_DIR" "${goal_read_only:-}"
 # The repo's .envrc selects the gh account; a plain gh would use the personal token. Only its environment is used:
 # the binary stays the pinned $GH, so an agent-written .envrc cannot swap it.
 gh_cmd() {
@@ -274,7 +274,7 @@ goal_bind_registered_pr() {
 exclude_state_dir() {
   [ "$STATE_DIR" = "$DEFAULT_STATE_DIR" ] || return 0
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  git -C "$ROOT" check-ignore -q .claude/state/autonomy.on && git -C "$ROOT" check-ignore -q .claude/state/decisions/x.tsv && return 0
+  git -C "$ROOT" check-ignore -q .claude/state/goals/example.json && git -C "$ROOT" check-ignore -q .claude/state/decisions/x.tsv && return 0
   local file
   file="$(git -C "$ROOT" rev-parse --path-format=absolute --git-path info/exclude)"
   grep -Fxq '.claude/state/' "$file" 2>/dev/null && return 0
@@ -338,7 +338,7 @@ reg_mirror() {
   reg_update "$slug" "$@" || true
 }
 
-autonomy_on() { [ -f "$STATE_DIR/autonomy.on" ]; }
+autonomy_on() { goal_is_autonomous "${HARNESS_SESSION_ID:-${OPENCODE_SESSION_ID:-}}"; }
 
 goal_get() { jq -r "$1" "$GOAL_FILE" 2>/dev/null; }
 
@@ -429,6 +429,11 @@ pr_problems() {
   repo="$(gh_repo_name)" || return 2
 
   runs="$(gh_cmd api "repos/$repo/commits/$head/check-runs" --paginate --jq '.check_runs[]' | jq -s .)" || return 2
+  local policy
+  policy="$(verification_policy)"
+  if [ "$policy" = ci-first ] && ! jq -e 'any(.[]; .status == "completed" and .conclusion == "success")' <<<"$runs" >/dev/null; then
+    echo "ci-first requires a successful CI check on the PR head"
+  fi
   budget="$(ci_budget_run_ids "$repo" "$runs" | jq -R 'tonumber? // empty' | jq -sc .)"
   jq -e 'type == "array"' <<<"$budget" >/dev/null 2>&1 || return 2
   if [ "$budget" != "[]" ]; then
@@ -450,8 +455,8 @@ pr_problems() {
   [ -z "$bad" ] || echo "checks failing or pending: $bad"
   while IFS= read -r name; do
     [ -n "$name" ] || continue
-    jq -e --arg n "$name" --argjson skip "$budget" 'any(.[]; .name == $n and ((.id | IN($skip[]))
-      or (.status == "completed" and (.conclusion | IN("success", "skipped", "neutral")))))' \
+    jq -e --arg n "$name" --arg policy "$policy" --argjson skip "$budget" 'any(.[]; .name == $n and ((.id | IN($skip[]))
+      or (.status == "completed" and (.conclusion == "success" or ($policy == "local" and (.conclusion | IN("skipped", "neutral")))))))' \
       <<<"$runs" >/dev/null || echo "required check '$name' missing or not passing"
   done <<<"$(cfg_get '(.requiredChecks // [])[]')"
   name="$(jq -r --argjson skip "$budget" '[.[] | select(.id | IN($skip[])) | .name | gsub("[\\r\\n`]"; " ")]

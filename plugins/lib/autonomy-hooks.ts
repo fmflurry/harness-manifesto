@@ -30,6 +30,9 @@ type HookOutcome =
   | { kind: "timeout" }
   | { kind: "exit"; code: number; text: string };
 
+// A backslash in BASH_SOURCE prevents sibling hooks from resolving their directory.
+const bashPath = (file: string): string => file.split(path.sep).join("/");
+
 const runHookProcess = (name: string, stdin: unknown, opts: HookOptions): Promise<HookOutcome> => {
   const hook = hookPath(name, opts.dirs ?? projectHookDirs(opts.directory));
   if (!hook) return Promise.resolve({ kind: "missing" });
@@ -43,12 +46,12 @@ const runHookProcess = (name: string, stdin: unknown, opts: HookOptions): Promis
       clearTimeout(timer);
       resolve(outcome);
     };
-    const child = spawn("bash", [hook], {
+    const child = spawn("bash", [bashPath(hook)], {
       cwd: opts.directory,
       env: {
         ...process.env,
-        CLAUDE_PROJECT_DIR: opts.directory,
-        AGENT_HARNESS_DIR: HARNESS_DIR,
+        CLAUDE_PROJECT_DIR: bashPath(opts.directory),
+        AGENT_HARNESS_DIR: bashPath(HARNESS_DIR),
         ...opts.env,
       },
       stdio: ["pipe", "pipe", "ignore"],
@@ -63,7 +66,9 @@ const runHookProcess = (name: string, stdin: unknown, opts: HookOptions): Promis
     child.on("error", () => finish({ kind: "error" }));
     child.on("close", (code) => finish({ kind: "exit", code: code ?? 1, text: out.trim() }));
     child.stdin.on("error", () => undefined);
-    child.stdin.end(JSON.stringify(stdin));
+    const input = asRecord(stdin);
+    const payload = typeof input?.cwd === "string" ? { ...input, cwd: bashPath(input.cwd) } : stdin;
+    child.stdin.end(JSON.stringify(payload));
   });
 };
 

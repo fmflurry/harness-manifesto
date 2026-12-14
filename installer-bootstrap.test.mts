@@ -7,7 +7,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -678,6 +678,16 @@ test("non-interactive monolith install overlays both targets and leaves conducto
 
     assert.equal(result.status, 0, output);
     const installed = JSON.parse(readFileSync(join(projectDir, ".opencode", "opencode.jsonc"), "utf8"));
+    for (const target of [".claude", ".opencode"]) {
+      const cli = join(projectDir, target, "scripts/agent-harness/eval-run.mjs");
+      const log = join(tmpRoot, target + "-eval.jsonl");
+      const check = spawnSync(process.execPath, [cli, "--log", log], {
+        cwd: projectDir, encoding: "utf8", env: { ...process.env, HOME: homeDir },
+      });
+      assert.equal(check.status, 0, target + check.stderr + check.stdout);
+      assert.match(check.stdout, /20\/20 passed/);
+      assert.equal(readFileSync(log, "utf8").trim().split("\n").length, 20);
+    }
     assert.equal(installed.default_agent, "main");
     assert.equal(installed.agent.conductor, undefined);
     assert.equal(installed.agent.cop?.tools?.write, false);
@@ -1373,12 +1383,18 @@ test("OpenCode local install syncs the repository config payload exactly", () =>
     // The hooks source goal-state.sh from their own folder, so they must run where they are installed.
     const stateDir = join(tmpRoot, "autonomy-state");
     mkdirSync(stateDir, { recursive: true });
-    writeFileSync(join(stateDir, "autonomy.on"), "");
+    const sessionEnv = { ...process.env, AGENT_HARNESS_TEST: "1", AGENT_STATE_DIR: stateDir,
+      CLAUDE_PROJECT_DIR: projectDir, HARNESS_SESSION_ID: "installed" };
+    execFileSync("git", ["init", "-q", projectDir]);
+    for (const args of [["goal", "set", "installed"], ["autonomy", "on"]]) {
+      execFileSync("bash", [join(repoRoot, "scripts/agent-harness/agent-harness.sh").replaceAll("\\", "/"), ...args],
+        { cwd: projectDir, env: sessionEnv });
+    }
     const context = spawnSync("bash", [join(installedRoot, "scripts/agent-harness/hooks/autonomy-context.sh")], {
       cwd: projectDir,
       encoding: "utf8",
       env: { ...process.env, AGENT_HARNESS_TEST: "1", AGENT_STATE_DIR: stateDir, CLAUDE_PROJECT_DIR: projectDir },
-      input: "{}",
+      input: JSON.stringify({ session_id: "installed" }),
     });
     assert.equal(context.status, 0, context.stderr);
     assert.match(context.stdout, /AUTONOMOUS MODE ON/);
@@ -2028,6 +2044,45 @@ Set-ManagedClaudeEnv '${src}' '${dst}'
     assert.equal(after.own, true);
   } finally {
     rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("PowerShell and Bash use the same local and global Claude hook ownership rules", {
+  skip: pwshSkipReason,
+}, () => {
+  const temp = mkdtempSync(join(tmpdir(), "claude harness ps "));
+  try {
+    for (const local of [false, true]) {
+      const target = join(temp, local ? "project" : "user", ".claude");
+      mkdirSync(target, { recursive: true });
+      cpSync(join(repoRoot, ".claude/hooks"), join(target, "hooks"), { recursive: true });
+      const file = join(target, "settings.json");
+      writeFileSync(file, JSON.stringify({ env: { USER_KEY: "keep" }, hooks: { Stop: [
+        { hooks: [{ type: "command", command: "bash ~/custom.sh" }] },
+      ] } }));
+      const result = runPowerShellAstAssertions(String.raw`
+$ErrorActionPreference = 'Stop'
+function Die($m) { throw $m }
+function Warn($m) { throw $m }
+$env:AGENT_HARNESS_BIN_DIR = '${join(temp, "bin").replaceAll("'", "''")}'
+$env:HOME = '${temp.replaceAll("'", "''")}'
+$fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-ClaudeHarness' }, $true)
+. ([scriptblock]::Create($fn.Extent.Text))
+if (-not (Install-ClaudeHarness (Split-Path -Parent $env:SETTINGS_OPENCODE_BOOTSTRAP_UNDER_TEST) '${target.replaceAll("'", "''")}' $${local})) { throw 'runtime missing' }
+`);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const settings = JSON.parse(readFileSync(file, "utf8"));
+      assert.equal(settings.env.USER_KEY, "keep");
+      assert.equal(settings.env.AGENT_HARNESS_PROJECT_HOOKS, local ? "1" : undefined);
+      assert.equal(settings.hooks.Stop[0].hooks[0].command, "bash ~/custom.sh");
+      assert.equal(settings.hooks.SessionStart[0].hooks[0].command, local
+        ? 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/commit-provenance.sh"'
+        : "bash ~/.claude/hooks/dispatch.sh commit-provenance.sh");
+      assert.ok(existsSync(join(target, "scripts/agent-harness/goal-state.sh")));
+      assert.ok(existsSync(join(target, "evals/tasks/test-add-abs.yaml")));
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
 });
 

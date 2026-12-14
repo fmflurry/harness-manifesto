@@ -26,6 +26,27 @@ agent_harness_cursor_root() {
   printf '%s' "${AGENT_HARNESS_HOME:-$HOME/.local/share/fmflurry-harness}"
 }
 
+install_agent_harness_evals() {
+  local dest="$1" suite="$1/../../evals"
+  [ -f "$REPO_DIR/scripts/agent-harness/eval-run.mjs" ] || return 0
+  if [ "$dest" = "$(agent_harness_cursor_root)/scripts/agent-harness" ]; then
+    # The standalone CLI owns only its scripts directory and has no sibling skills tree.
+    suite="$dest/evals"
+    mkdir -p "$suite" "$dest/hooks" || return 1
+    cp "$REPO_DIR/.claude/hooks/kpi-emit.sh" "$dest/hooks/kpi-emit.sh" || return 1
+    node --input-type=module - "$REPO_DIR" "$suite" <<'NODE' || return 1
+import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const [, , src, suite] = process.argv;
+const { readSkills } = await import(pathToFileURL(src + '/scripts/agent-harness/eval-run.mjs'));
+fs.writeFileSync(suite + '/skills.json', JSON.stringify(readSkills(src + '/skills')));
+NODE
+  fi
+  # The general installer excludes *.test.*. Here those files are part of the product.
+  mkdir -p "$suite"
+  cp -R "$REPO_DIR/evals/tasks" "$REPO_DIR/evals/fixtures" "$suite/"
+}
+
 install_agent_harness_tree() {
   local dest="$1"
   local src_dir="${REPO_DIR:?}/scripts/agent-harness"
@@ -42,6 +63,7 @@ install_agent_harness_tree() {
     [ -f "$script" ] || continue
     cp "$script" "$dest/$(basename "$script")"
   done
+  install_agent_harness_evals "$dest" || return 1
   write_harness_marker "$dest/.installed"
   _ah_ok "installed agent-harness scripts into $dest"
 }

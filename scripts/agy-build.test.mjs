@@ -330,11 +330,14 @@ test('agy-adapter.sh translates Antigravity hooks end-to-end with strict protojs
   spawnSync('git', ['clone', '-q', bare, rg], { encoding: 'utf8' });
   const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   spawnSync('bash', ['-c', 'git checkout -q -b master && echo a >a && git add a && git commit -qm A && git push -q origin master && git checkout -q -b feat && echo b >b && git add b && git commit -qm B'], { cwd: rg, env: gitEnv });
-  fs.writeFileSync(path.join(rgs, 'autonomy.on'), '');
   spawnSync('bash', [path.join(repo, 'scripts/agent-harness/goal.sh'), 'set', 'review gate goal'], {
     cwd: rg,
     env: { ...gitEnv, AGENT_HARNESS_TEST: '1', AGENT_STATE_DIR: rgs, CLAUDE_PROJECT_DIR: rg },
   });
+  assert.equal(spawnSync('bash', [path.join(repo, 'scripts/agent-harness/autonomy.sh'), 'on'], {
+    cwd: rg,
+    env: { ...gitEnv, AGENT_HARNESS_TEST: '1', AGENT_STATE_DIR: rgs, CLAUDE_PROJECT_DIR: rg, HARNESS_SESSION_ID: 'c1' },
+  }).status, 0);
   const gitDenied = runHook('./scripts/hooks/autonomy-git-guard.sh', 'PreToolUse', {
     conversationId: 'c1',
     cwd: rg,
@@ -396,7 +399,7 @@ test('agy-adapter.sh translates Antigravity hooks end-to-end with strict protojs
   assert.deepEqual(ssKpi, {});
 
   const ssCtx = runHook('./scripts/hooks/autonomy-context.sh', 'SessionStart', {
-    conversationId: 'c-kpi',
+    conversationId: 'c1',
     cwd: rg,
     workspacePaths: [rg],
     hookEventName: 'SessionStart',

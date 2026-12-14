@@ -500,7 +500,7 @@ test('hooks are registered for Claude, Cursor, OpenCode, and project installs', 
   const settings = JSON.parse(fs.readFileSync(path.join(repo, '.claude/settings.json'), 'utf8'));
   const post = settings.hooks.PostToolUse.flatMap((entry) => entry.hooks.map((hook) => hook.command));
   assert.equal(post.includes('bash ~/.claude/hooks/kpi-emit.sh'), true);
-  const install = fs.readFileSync(path.join(repo, 'install.sh'), 'utf8');
+  const install = fs.readFileSync(path.join(repo, 'scripts/lib/claude-settings.sh'), 'utf8');
   assert.match(install, /addhook\("PostToolUse"; ""; "bash " \+ \$h \+ "\/kpi-emit\.sh"\)/);
   const config = JSON.parse(fs.readFileSync(path.join(repo, 'scripts/cursor-plugin/config.json'), 'utf8'));
   const built = buildHooks(settings, config.hooks.include);
@@ -769,6 +769,31 @@ test('the global hook skips when settings run the project script', () => {
   assert.equal(fs.existsSync(log), false);
 });
 
+test('a project PostToolUse registration leaves the global SessionStart KPI intact', () => {
+  const home = tmpdir();
+  const project = path.join(home, 'project');
+  const log = path.join(home, 'events.jsonl');
+  const enabled = { AGENT_HARNESS_PROJECT_HOOKS: '1' };
+  const global = path.join(home, '.claude/hooks');
+  fs.mkdirSync(global, { recursive: true });
+  fs.copyFileSync(emit, path.join(global, 'kpi-emit.sh'));
+  fs.copyFileSync(path.join(repo, '.claude/hooks/dispatch.sh'), path.join(global, 'dispatch.sh'));
+  fs.mkdirSync(path.join(project, '.claude/hooks'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.claude/hooks/kpi-emit.sh'), 'exit 9');
+  fs.writeFileSync(path.join(project, '.claude/settings.json'), JSON.stringify({
+    env: enabled, hooks: { PostToolUse: [{ hooks: [
+      { type: 'command', command: 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/kpi-emit.sh"' },
+    ] }] },
+  }));
+  assert.equal(spawnSync('git', ['init', '-q', '-b', 'feat'], { cwd: project }).status, 0);
+  const ran = spawnSync('bash', [path.join(global, 'dispatch.sh'), 'kpi-emit.sh'], {
+    cwd: project, encoding: 'utf8', env: { ...emitEnv(home, log), ...enabled, CLAUDE_PROJECT_DIR: project },
+    input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'started' }),
+  });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(log, 'utf8')).kind, 'session_start');
+});
+
 test('report dedupes identical guard blocks and keeps different guards', () => {
   const block = {
     ts: '2026-10-28T00:00:04Z', kind: 'guard_block', variant: 'monolith', tool: 'claude',
@@ -802,3 +827,70 @@ test('kpi-emit accepts agy as a host and leaves tokens null', () => {
   assert.equal(event.tokens, null);
 });
 
+function evalAdapter(t, source, task) {
+  const home = tmpdir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(home, 'adapter.mjs'), "import fs from 'node:fs';\n" + source);
+  const log = path.join(home, 'results.jsonl');
+  const run = spawnSync(process.execPath, [path.join(repo, 'scripts/agent-harness/eval-run.mjs'),
+    '--run-model', '--task', task, '--log', log], {
+    encoding: 'utf8', env: { ...process.env, AGENT_HARNESS_EVAL_CMD: 'node ' + path.join(home, 'adapter.mjs') },
+  });
+  assert.ok([0, 1].includes(run.status), run.stderr);
+  const rows = linesOf(log);
+  assert.equal(rows.length, 2);
+  return rows;
+}
+
+test('test-add checks both signs against independent wrong implementations', (t) => {
+  const negative = "import {abs} from './abs.mjs'; if (abs(-2) !== 2) throw Error();";
+  const both = negative + ' if (abs(2) !== 2) throw Error();';
+  for (const [body, pass] of [['', false], [negative, false], [both, true]]) {
+    const rows = evalAdapter(t, "fs.writeFileSync('abs.test.mjs', " + JSON.stringify(body) + ");", 'test-add-abs');
+    assert.ok(rows.every(row => row.pass === pass), body);
+  }
+});
+
+test('model routing uses the adapter observation and rejects absent or mismatched evidence', (t) => {
+  for (const [data, pass] of [[null, false], [{ skill: 'review' }, false],
+    [{ skill: 'fix-ci', variant: 'other' }, false], [{ skill: 'fix-ci' }, true]]) {
+    const rows = evalAdapter(t, data ? "fs.writeFileSync(process.env.AGENT_HARNESS_EVAL_RESULT, " +
+      JSON.stringify(JSON.stringify(data)) + ");" : '', 'skill-trigger-fix-ci');
+    assert.ok(rows.every(row => row.pass === pass && row.mode === 'model'));
+  }
+});
+
+test('model edits cannot remove a fixture assertion', (t) => {
+  const rows = evalAdapter(t, "fs.writeFileSync('add.test.mjs', '');", 'bugfix-add');
+  assert.ok(rows.every(row => !row.pass));
+});
+
+test('model observations record only supported evidence', (t) => {
+  const rows = evalAdapter(t, `
+    fs.writeFileSync(process.env.AGENT_HARNESS_EVAL_RESULT, JSON.stringify({
+      skill: 'fix-ci', variant: process.env.AGENT_HARNESS_VARIANT, model: process.env.AGENT_HARNESS_EVAL_MODEL,
+      tool: 'claude', tokens: 80, tool_calls: 2, config_sha256: 'a'.repeat(64), prompt: 'private',
+    }));
+  `, 'skill-trigger-fix-ci');
+  assert.ok(rows.every(row => row.pass && row.config_reported && row.variant === row.observed_variant));
+  assert.ok(rows.every(row => row.tool === 'claude' && row.tokens === 80 && row.tool_calls === 2 && !('prompt' in row)));
+});
+
+test('custom review suite compares JSON by value and keeps the reference private', (t) => {
+  const suite = tmpdir();
+  t.after(() => fs.rmSync(suite, { recursive: true, force: true }));
+  const fixture = path.join(suite, 'fixtures', 'review');
+  fs.mkdirSync(path.join(suite, 'tasks'));
+  fs.mkdirSync(path.join(fixture, 'gold'), { recursive: true });
+  fs.writeFileSync(path.join(suite, 'tasks', 'review.yaml'), 'id: review\nkind: review\ncheck: json-match report.json\nbefore: fail\n');
+  fs.writeFileSync(path.join(fixture, 'gold', 'report.json'), '{"a":1,"b":2}');
+  const adapter = path.join(suite, 'adapter.mjs');
+  for (const [body, code] of [['{"b":2,"a":1}', 0], ['{"a":1}', 1], ['{"a":1,"b":2,"c":3}', 1], ['oops', 1]]) {
+    fs.writeFileSync(adapter, "import fs from 'node:fs'; if(fs.existsSync('gold'))process.exit(1); fs.writeFileSync('report.json'," + JSON.stringify(body) + ");");
+    const run = spawnSync(process.execPath, [path.join(repo, 'scripts/agent-harness/eval-run.mjs'),
+      '--run-model', '--suite', suite, '--log', path.join(suite, 'events.jsonl')], {
+      encoding: 'utf8', env: { ...process.env, AGENT_HARNESS_EVAL_CMD: 'node ' + adapter },
+    });
+    assert.equal(run.status, code, run.stdout + run.stderr);
+  }
+});

@@ -3,8 +3,6 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Snapshot } from '../types'
 import {
-  AUTONOMY_FLAG,
-  GOAL_FILE,
   HARNESS_MARKERS,
   isBandVisible,
   parseGoal,
@@ -21,17 +19,21 @@ const snapshotAtom = atom({ plugin: 'autonomy-status', key: 'snapshot' } as cons
 const startedAtAtom = atom({ plugin: 'autonomy-status', key: 'startedAt' } as const, 0)
 
 const readSnapshot = async ($: EngineInterface, startedAt: number): Promise<Snapshot> => {
-  const root = await $.session.root()
-  const goalPath = `${root}/${GOAL_FILE}`
-  const [markers, isOn, hasGoal] = await Promise.all([
-    Promise.all(HARNESS_MARKERS.map(marker => $.fs.exists(`${root}/${marker}`))),
-    $.fs.exists(`${root}/${AUTONOMY_FLAG}`),
-    $.fs.exists(goalPath),
-  ])
+  const [root, session] = await Promise.all([$.session.root(), $.session.id()])
+  const markers = await Promise.all(HARNESS_MARKERS.map(marker => $.fs.exists(`${root}/${marker}`)))
   const hasHarness = markers.some(Boolean)
-  if (!hasGoal) return { hasHarness, isOn, goal: null, isGoalFresh: false }
-  const [text, stat] = await Promise.all([$.fs.read(goalPath), $.fs.stat(goalPath)])
-  return { hasHarness, isOn, goal: parseGoal(text), isGoalFresh: stat.mtimeMs >= startedAt }
+  const empty = { hasHarness, isOn: false, goal: null, isGoalFresh: false }
+  if (!session) return empty
+  const result = await $.process.run(['agent-harness', 'autonomy', 'snapshot'], {
+    cwd: root,
+    env: { CLAUDE_PROJECT_DIR: root, HARNESS_SESSION_ID: session },
+    timeoutMs: 2500,
+  })
+  if (result.exitCode !== 0) return empty
+  const view = JSON.parse(result.stdout)
+  if (!view.file || !view.goal) return empty
+  const stat = await $.fs.stat(view.file)
+  return { hasHarness, isOn: view.isOn === true, goal: parseGoal(JSON.stringify(view.goal)), isGoalFresh: stat.mtimeMs >= startedAt }
 }
 
 const refreshOnce = async ($: EngineInterface): Promise<Snapshot | null> => {
@@ -43,6 +45,7 @@ const refreshOnce = async ($: EngineInterface): Promise<Snapshot | null> => {
     return next
   } catch (error) {
     $.ui.log(`autonomy-status: refresh failed: ${String(error)}`, { to: 'debug' })
+    await update($, snapshotAtom, () => null)
     return null
   }
 }

@@ -1,15 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 input="$(cat)"
-session="$(jq -r '.session_id // empty' <<<"$input")"
+session="$(jq -j '.session_id // empty' <<<"$input")"
 [[ "$session" =~ ^[A-Za-z0-9._:-]{1,200}$ ]] || { printf 'commit-provenance: invalid session id\n' >&2; exit 1; }
 [ -n "${CLAUDE_ENV_FILE:-}" ] || { printf 'commit-provenance: CLAUDE_ENV_FILE is unavailable\n' >&2; exit 1; }
-target="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# Native Node and Git need C:/... even when Git Bash disables path conversion.
+native_dir() {
+  local physical
+  physical="$(cd "$1" && pwd -P)" || return 1
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -am -- "$physical"
+  else
+    printf '%s\n' "$physical"
+  fi
+}
+source_file="${BASH_SOURCE[0]//\\//}"
+target="$(native_dir "$(dirname "$source_file")/..")"
 hooks="$target/scripts/agent-harness/git-hooks"
+# Bootstrap a fresh clone once. Never replace user files in a pre-existing directory.
+if [ ! -e "$hooks" ] && [ ! -L "$hooks" ]; then
+  node "$target/scripts/agent-harness/commit-provenance.mjs" init-project "$target"
+fi
 [ -x "$hooks/prepare-commit-msg" ] || { printf 'commit-provenance: installed hooks are missing; reinstall the harness\n' >&2; exit 1; }
 project="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$project" ] || project="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
-project_claude="$(cd "$project/.claude" 2>/dev/null && pwd -P || true)"
+project_claude="$(native_dir "$project/.claude" 2>/dev/null || true)"
 scope=global
 [ "$target" != "$project_claude" ] || scope=local
 block="$(

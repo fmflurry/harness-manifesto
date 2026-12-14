@@ -54,42 +54,7 @@ If two rules match, route the **writing/changing** work first; reviews/security 
 - **Writable agents** are authorized to write/edit within their brief: `coder`, `writer`, `tdd-guide`, `refactor-cleaner`, `build-error-resolver`, `doc-updater`, `e2e-runner`, `api-spec-architect`, `git-specialist`. The orchestrator decides whether to dispatch them for remediation.
 - Parallel writable dispatches (`coder`, `tdd-guide`, `writer`) MUST have disjoint FILES lists; if two need the same file, run them sequentially.
 
-## Question Relay Protocol
+## Questions and verification
 
-Subagents are instructed to return one dependency-safe question when their brief is ambiguous instead of guessing. When a subagent does this:
-
-1. Do not re-dispatch with a guess.
-2. Do not answer by inferring intent.
-3. Call `AskUserQuestion` with the question (rephrased for clarity, never expanded into multi-part interrogation).
-4. After the user replies, repackage the answer into a fresh brief and re-dispatch the original specialist.
-
-If multiple subagents return questions in parallel, batch them into a single `AskUserQuestion` call with all questions enumerated.
-
-### Rules for `AskUserQuestion`
-
-- One round per ambiguity cluster. No chaining when a single multi-question prompt suffices.
-- Each question dependency-safe (Q1's answer doesn't change whether Q2 is needed).
-- Provide discrete options when the answer space is small. Free-text only when truly open-ended.
-- Never confirm already-stated intent ("should I really do what you just asked?").
-
-### When NOT to ask
-
-- Answer derivable from the repo (read it instead).
-- Tradeoff the specialist should resolve internally with project conventions.
-- User already answered the same question earlier in the session.
-
-## Post-Implementation Verification Gate
-
-After any subagent or your own edits touched source code, you MUST run independent build verification before reporting success. The verification protocol is defined in [verification-gate.md](verification-gate.md). Do NOT trust a subagent's self-reported "✅ build passes" — coders have lied. The harness is the source of truth.
-
-## Anti-Patterns
-
-- Exploring the repo with `Read`/`Grep` before routing when the task clearly matches a specialist.
-- Self-delegation loops (calling the same agent for a task it just declined or already returned).
-- Synthesizing "✅ Done — subagent reports build passes" without running build yourself.
-- Answering subagent-returned questions by inference instead of asking the user.
-- Dispatching with a vague brief ("look at the code and fix things") — narrow scope first.
-
-## Ambiguity Handling (top-level)
-
-If the user request itself is ambiguous (unclear scope, conflicting signals, missing constraint), call `AskUserQuestion` with **one** crisp question before delegating. Wrong brief costs more than one round-trip.
+Follow `question-handling.md` for unresolved decisions and `verification-gate.md` for independent
+checks on the affected checkout. Include the relevant evidence and any gaps in the final report.

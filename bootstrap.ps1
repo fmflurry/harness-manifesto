@@ -254,6 +254,24 @@ function Set-ManagedClaudeEnv($srcFile, $dstFile) {
     Ok "set auto-compaction env in $dstFile (backup: $dstFile.agent-harness.bak)"
 }
 
+function Install-ClaudeHarness($sourceRoot, $target, [bool]$project) {
+    # Use Git Bash on Windows. The system bash.exe may be a WSL launcher.
+    if ($env:OS -eq 'Windows_NT') {
+        $gitDir = Split-Path -Parent (Get-Command git.exe -CommandType Application).Source
+        $bash = Join-Path (Split-Path -Parent $gitDir) 'bin\bash.exe'
+        if (-not (Test-Path -LiteralPath $bash)) {
+            Warn 'Git Bash unavailable. Skipped the Claude CLI and managed hooks.'
+            return $false
+        }
+    } else {
+        $bash = (Get-Command bash -CommandType Application | Select-Object -First 1).Source
+    }
+    $worker = (Join-Path $sourceRoot 'scripts/lib/bootstrap-claude.sh').Replace('\','/')
+    & $bash $worker ($target.Replace('\','/')) ([int]$project) | Out-Host
+    if ($LASTEXITCODE -ne 0) { Die 'Claude harness installation failed' }
+    return $true
+}
+
 # Sync the canonical skill union (root skills/ U .claude/skills/, root wins on
 # conflict, excluding skill-creator/ runtime dir) into each installed
 # target's skills/ directory. Mirrors install.sh's sync_skills function.
@@ -537,6 +555,7 @@ if (-not $doOpencode) {
 
 $claudeTargetReady = $false
 $claudeTargetIsSource = $false
+$claudeRuntimeReady = $false
 if (-not $doClaude) {
     Step 'Claude Code mirror — skipped'
 } else {
@@ -577,7 +596,10 @@ if (-not $doClaude) {
             $hookDir = Join-Path $ClaudeDir 'hooks'
             New-Item -ItemType Directory -Force -Path $hookDir | Out-Null
             Copy-Item (Join-Path $SrcDir 'plugins/lib/domain-rules.ts') (Join-Path $hookDir 'domain-rules.ts') -Force
-            Set-ManagedClaudeEnv (Join-Path $sourceClaude 'settings.json') (Join-Path $ClaudeDir 'settings.json')
+            $claudeRuntimeReady = Install-ClaudeHarness $SrcDir $ClaudeDir $Local.IsPresent
+            if (-not $claudeRuntimeReady) {
+                Set-ManagedClaudeEnv (Join-Path $sourceClaude 'settings.json') (Join-Path $ClaudeDir 'settings.json')
+            }
         }
     } else {
         Warn '.claude not found in repo, skipping mirror'
@@ -690,6 +712,18 @@ if ($Local) {
         Step 'Applying project overlay'
         & node (Join-Path $SrcDir 'scripts/variants/project-local.mjs') '--project' $InvokeDir '--apply' '--roots' ($roots -join ',')
         if ($LASTEXITCODE -ne 0) { Die 'project overlay failed' }
+    }
+}
+
+# Capture after variant and project overlays, using the same metadata as install.sh.
+if ($claudeRuntimeReady) {
+    $helper = Join-Path $ClaudeDir 'scripts/agent-harness/commit-provenance.mjs'
+    if (Test-Path -LiteralPath $helper -PathType Leaf) {
+        $version = (Get-Content (Join-Path $SrcDir 'scripts/cursor-plugin/config.json') -Raw | ConvertFrom-Json).version
+        & node $helper setup $ClaudeDir
+        if ($LASTEXITCODE -ne 0) { Die 'Claude commit provenance setup failed' }
+        & node $helper capture $SrcDir $ClaudeDir $version
+        if ($LASTEXITCODE -ne 0) { Die 'Claude commit provenance capture failed' }
     }
 }
 

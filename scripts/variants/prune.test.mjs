@@ -65,7 +65,8 @@ test('conductor prune removes monolith leftovers and restores marked files', () 
   assert.equal(fs.existsSync(path.join(claude, 'rule-sources')), false);
   assert.equal(fs.existsSync(path.join(claude, 'agents/cop.md')), false);
   assert.match(fs.readFileSync(path.join(claude, 'agents/conductor.md'), 'utf8'), /You CANNOT write or edit/);
-  assert.match(fs.readFileSync(path.join(claude, 'CLAUDE.md'), 'utf8'), /@rules/);
+  assert.equal(fs.readFileSync(path.join(claude, 'CLAUDE.md'), 'utf8'),
+    fs.readFileSync(path.join(repo, '.claude/CLAUDE.md'), 'utf8'));
   assert.equal(fs.readFileSync(path.join(claude, 'AGENTS.md'), 'utf8'), '# Custom project agents\n');
 
   const again = run(['--repo', repo, '--variant', 'conductor', '--opencode', opencode, '--claude', claude]);

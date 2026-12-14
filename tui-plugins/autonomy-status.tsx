@@ -1,6 +1,5 @@
 /** @jsxImportSource @opentui/solid */
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -57,17 +56,6 @@ const parseGoal = (text: string): Goal | null => {
   };
 };
 
-const readSnapshot = (root: string): Snapshot => {
-  const stateDir = join(root, ".claude", "state");
-  let goal: Goal | null = null;
-  try {
-    goal = parseGoal(readFileSync(join(stateDir, "goal.json"), "utf8"));
-  } catch {
-    goal = null;
-  }
-  return { isOn: existsSync(join(stateDir, "autonomy.on")), goal };
-};
-
 const prLabel = (goal: Goal): string => (goal.pr === null ? "" : ` #${goal.pr}`);
 
 const toastsFor = (prev: Snapshot, next: Snapshot): string[] => {
@@ -81,33 +69,52 @@ const toastsFor = (prev: Snapshot, next: Snapshot): string[] => {
   return toasts;
 };
 
-const resolveScript = (root: string): string => {
+const resolveScript = (): string => {
   const installed = join(homedir(), ".config", "opencode", "scripts", "agent-harness", "autonomy.sh");
-  return existsSync(installed) ? installed : join(root, "scripts", "agent-harness", "autonomy.sh");
+  return installed;
 };
 
 const tui: TuiPlugin = async (api) => {
   const root = api.state.path.worktree;
-  const [snapshot, setSnapshot] = createSignal<Snapshot>(readSnapshot(root));
-
-  const refresh = (): void => {
-    const prev = snapshot();
-    const next = readSnapshot(root);
-    setSnapshot(next);
-    for (const message of toastsFor(prev, next)) {
-      api.ui.toast({ variant: next.goal?.status === "escalated" ? "error" : "info", message });
-    }
+  const [snapshot, setSnapshot] = createSignal<Snapshot>(EMPTY);
+  const currentSession = (): string => {
+    const route = api.route.current;
+    return route.name === "session" && typeof route.params?.sessionID === "string" ? route.params.sessionID : "";
   };
-
+  const options = (session: string) => ({
+    cwd: root, timeout: 2500, env: { ...process.env, CLAUDE_PROJECT_DIR: root, HARNESS_SESSION_ID: session },
+  });
+  const refresh = (): void => {
+    const session = currentSession();
+    if (!session) { setSnapshot(EMPTY); return; }
+    execFile("bash", [resolveScript().replaceAll("\\", "/"), "snapshot"], options(session), (error, stdout) => {
+      if (currentSession() !== session) return;
+      if (error) { setSnapshot(EMPTY); return; }
+      try {
+        const data = JSON.parse(stdout);
+        const prev = snapshot();
+        const next = { isOn: data.isOn === true, goal: parseGoal(JSON.stringify(data.goal)) };
+        setSnapshot(next);
+        for (const message of toastsFor(prev, next)) {
+          api.ui.toast({ variant: next.goal?.status === "escalated" ? "error" : "info", message });
+        }
+      } catch {
+        setSnapshot(EMPTY);
+      }
+    });
+  };
+  refresh();
   const timer = setInterval(refresh, REFRESH_MS);
   api.lifecycle.onDispose(() => clearInterval(timer));
 
   const toggle = (): void => {
+    const session = currentSession();
+    if (!session) return;
     const mode = snapshot().isOn ? "off" : "on";
     execFile(
       "bash",
-      [resolveScript(root), mode],
-      { cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: root } },
+      [resolveScript().replaceAll("\\", "/"), mode],
+      options(session),
       (error, _stdout, stderr) => {
         if (error) {
           api.ui.toast({ variant: "error", message: stderr.trim() || error.message });

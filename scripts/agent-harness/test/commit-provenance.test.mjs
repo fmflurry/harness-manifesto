@@ -254,7 +254,9 @@ test('global OpenCode plugin does not trust a forged project marker or hooks', a
   const output = { env: { OPENCODE_SESSION_ID: 'session-1' } };
   await createBefore(output);
   assert.equal(output.env.HARNESS_SHA, fs.realpathSync(target));
-  assert.equal(output.env.GIT_CONFIG_VALUE_0, path.join(fs.realpathSync(target), 'scripts/agent-harness/git-hooks'));
+  const slot = Number(process.env.GIT_CONFIG_COUNT ?? 0);
+  assert.equal(output.env.HARNESS_HOOK_CONFIG_INDEX, String(slot));
+  assert.equal(output.env[`GIT_CONFIG_VALUE_${slot}`], path.join(fs.realpathSync(target), 'scripts/agent-harness/git-hooks'));
 });
 
 test('configured hook paths preserve leading and trailing spaces', (t) => {
@@ -417,4 +419,17 @@ test('portable symlink guard fails outside a Git repository', (t) => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const result = spawnSync('bash', [guard, dir], { encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(fs.realpathSync(dir)) } });
   assert.notEqual(result.status, 0);
+});
+
+test('a fresh project publishes portable Git hook launchers exactly once', (t) => {
+  const { target, script, hooksDir } = installedTarget(t);
+  run(target, 'node', [script, 'init-project', target]);
+  const prepare = path.join(hooksDir, 'prepare-commit-msg');
+  const before = fs.readFileSync(prepare, 'utf8');
+  assert.match(before, /run-hook prepare-commit-msg/);
+  assert.equal(fs.lstatSync(prepare).isSymbolicLink(), false);
+  fs.writeFileSync(prepare, '#!/bin/sh\nexit 9\n');
+  run(target, 'node', [script, 'init-project', target]);
+  assert.equal(fs.readFileSync(prepare, 'utf8'), '#!/bin/sh\nexit 9\n');
+  assert.equal(fs.readdirSync(path.dirname(hooksDir)).some(name => name.startsWith('.git-hooks-')), false);
 });

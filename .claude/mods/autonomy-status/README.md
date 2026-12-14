@@ -4,13 +4,10 @@ Claude Code mod that shows the autonomous-mode and ship-goal status.
 
 ## Data
 
-Read relative to the session's project root (`$.session.root()`):
-
-- `.claude/agent-harness.json` or a `.claude/state/` directory marks a harness-aware repo (shows `○ manual` when autonomy is off).
-- `.claude/state/autonomy.on` present means autonomy is ON.
-- `.claude/state/goal.json` holds the ship goal (`status` is `active`, `escalated` or `done`).
-
-Outside a harness-aware repo (none of the three exist) the mod shows nothing.
+The mod uses `agent-harness autonomy snapshot` with the current Claude session ID and checkout.
+It reads the branch goal under `.claude/state/goals/` without adopting or migrating anything.
+The installed CLI must be on PATH. Only the matching live session displays autonomous mode.
+A legacy shared flag has no effect.
 
 ## Surfaces
 

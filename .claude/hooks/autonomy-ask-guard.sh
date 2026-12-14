@@ -6,15 +6,14 @@ ROOT="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" worktree list --porcelain 2>/dev/nu
 STATE_DIR="$ROOT/.claude/state"
 [ "${AGENT_HARNESS_TEST:-}" = 1 ] && STATE_DIR="${AGENT_STATE_DIR:-${TLTB_STATE_DIR:-$STATE_DIR}}"
 NOTIFY="${AGENT_HARNESS_DIR:-$HOME/.claude/scripts/agent-harness}/notify.sh"
-if [ -f "$STATE_DIR/autonomy.on" ]; then
-  _kpi="${BASH_SOURCE[0]%/*}/kpi-emit.sh"
+# shellcheck source=goal-state.sh
+source_file="${BASH_SOURCE[0]//\\//}"
+. "${source_file%/*}/goal-state.sh"
+if goal_session_active "$input" "$STATE_DIR"; then
+  _kpi="${source_file%/*}/kpi-emit.sh"
   [ -f "$_kpi" ] && "$_kpi" guard_block guard=ask >/dev/null 2>&1 || true
-  # shellcheck source=goal-state.sh
-  . "${BASH_SOURCE[0]%/*}/goal-state.sh"
-  goal_scope_select "${CLAUDE_PROJECT_DIR:-$PWD}" "$PWD"
-  goal_bind_file "$STATE_DIR"
   jq -n --arg log "$(goal_decisions_path "$STATE_DIR")" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",
-    permissionDecisionReason:("Autonomous mode: decide yourself, log the assumption to " + $log + ", continue.")}}'
+    permissionDecisionReason:("Autonomous mode: decide within scope, log the assumption to " + $log + ", escalate missing authority.")}}'
   exit 0
 fi
 [ -n "${ORCA_WORKTREE_ID:-}" ] || exit 0

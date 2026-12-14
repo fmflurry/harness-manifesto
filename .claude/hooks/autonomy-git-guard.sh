@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse (Bash): in every mode, deny worktree removal (orca/git/rm) except via agent-harness worktree-rm or teardown-merged-worktree, and shell-function or env injection into agent-harness commands; while autonomous, also deny merges, pushes to a base branch (forced or not) and shell edits of protected paths. Fails open on empty input or missing jq.
+# PreToolUse (Bash): in every mode, deny worktree removal (orca/git/rm) except via agent-harness worktree-rm or teardown-merged-worktree, and shell-function or env injection into agent-harness commands; always check pushes, including forced pushes to the base branch. While autonomous, also deny merges and shell edits of protected paths. Fails open on empty input or missing jq.
 # A quote-aware scan denies git and rm words it cannot parse (substitution, ANSI-C quoting, brace expansion), and, while autonomous, feeds gh to the same scan so a quoted assignment cannot hide gh pr merge. The legacy tokenizer still strips quotes so a quoted ref cannot hide.
 input="$(cat)"
 set -f
@@ -141,11 +141,11 @@ ROOT="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" worktree list --porcelain 2>/dev/nu
 STATE_DIR="$ROOT/.claude/state"
 [ "${AGENT_HARNESS_TEST:-}" = 1 ] && STATE_DIR="${AGENT_STATE_DIR:-${TLTB_STATE_DIR:-$STATE_DIR}}"
 AUTO=0
-[ -f "$STATE_DIR/autonomy.on" ] && AUTO=1
 # shellcheck source=goal-state.sh
 . "${BASH_SOURCE[0]%/*}/goal-state.sh"
 goal_scope_select "${CLAUDE_PROJECT_DIR:-$cwd}" "$cwd"
-goal_bind_file "$STATE_DIR"
+goal_bind_file "$STATE_DIR" read
+if goal_session_active "$input" "$STATE_DIR"; then AUTO=1; fi
 SESSION_REPO="$GS_REPO" SESSION_GOAL_FILE="$GOAL_FILE"
 
 # goal_for_dir <dir>: bind GOAL_FILE to the goal of the checkout a command runs in (after cd or git -C), so that
@@ -159,7 +159,7 @@ goal_for_dir() {
   goal_scope_resolve "$1"
   [ "${GS_KIND:-none}" != none ] || return 0
   if [ "$GS_REPO" = "$SESSION_REPO" ]; then
-    goal_bind_file "$STATE_DIR"
+    goal_bind_file "$STATE_DIR" read
   else
     main="$(git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
     id="$(goal_state_id 2>/dev/null || true)"
@@ -372,11 +372,11 @@ gate_git() {
   fi
 }
 
-# Gated while autonomy is on (the session's flag, or the flag of the repo that holds the goal) and the goal is active;
+# Review the adopted goal of this session;
 # an unreadable goal.json fails closed. Sets GATE_BASE from goal.json.
 gate_on() {
   local goal="$GOAL_FILE" st=""
-  { [ "$AUTO" = 1 ] || [ -f "${goal%/goals/*}/autonomy.on" ]; } && [ -f "$goal" ] || return 1
+  [ "$AUTO" = 1 ] && [ -f "$goal" ] || return 1
   { read -r st; read -r GATE_BASE; } < <(jqr '(.status // ""), (.base // "")' "$goal" 2>/dev/null)
   [ "$st" = active ] || [ -z "$st" ]
 }
@@ -604,7 +604,7 @@ check_git() {
       [[ "$a" == remote.*.push || "$a" == remote.*.mirror || "$a" == push.default ]] && gate_on && deny_review "while a goal is active, remote.<name>.push, remote.<name>.mirror and push.default decide what a bare push publishes: do not set them."
     done
   fi
-  [ "$AUTO" = 1 ] || return 0
+  [ "$AUTO" = 1 ] || [ "$sub" = push ] || return 0
   case "$sub" in
     push) check_push "$gdir" "${rest[@]}" ;;
     reset) for a in "${rest[@]}"; do [ "$a" = --hard ] && deny; done ;;
@@ -1795,7 +1795,6 @@ screen_git() {
     worktree)
       [[ "${exp_f[*]:$i:$((${#words[@]} - i))}${brace_f[*]:$i:$((${#words[@]} - i))}" == *1* ]] && deny_unparsed ;;
     push)
-      [ "$AUTO" = 1 ] || return 0
       [[ "${exp_f[*]:$i:$((${#words[@]} - i))}${brace_f[*]:$i:$((${#words[@]} - i))}" == *1* ]] && deny_unparsed
       lit=("${lit_f[@]:$i:$((${#words[@]} - i))}")
       local saved_cd="${CD_BASE:-}"

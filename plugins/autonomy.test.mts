@@ -21,21 +21,29 @@ const setup = () => {
   return { root, state, env, opts: { directory: path.join(root, "proj"), env, dirs } };
 };
 
-test("git guard is a no-op when autonomy is off", async () => {
+function adopt(directory: string, env: NodeJS.ProcessEnv) {
+  const options = { cwd: directory, env: { ...process.env, ...env, CLAUDE_PROJECT_DIR: directory, HARNESS_SESSION_ID: "fixture" } };
+  const cli = path.join(repo, "scripts/agent-harness/agent-harness.sh").replaceAll("\\", "/");
+  execFileSync("bash", [cli, "goal", "set", "review gate goal"], options);
+  execFileSync("bash", [cli, "autonomy", "on"], options);
+}
+
+test("git guard protects base branches even when autonomy is off", async () => {
   const { opts } = setup();
-  const result = await runHook("autonomy-git-guard.sh", { tool_input: { command: "git push origin main" } }, opts);
-  assert.equal(result, null);
+  const result = await runHook("autonomy-git-guard.sh", { session_id: "fixture", tool_input: { command: "git push origin main" } }, opts);
+  assert.ok(denyReason(result));
 });
 
 test("git guard denies a push to the base branch when autonomy is on", async () => {
-  const { opts, state } = setup();
-  fs.writeFileSync(path.join(state, "autonomy.on"), "");
-  const result = await runHook("autonomy-git-guard.sh", { tool_input: { command: "git push origin main" } }, opts);
+  const { opts } = setup();
+  execFileSync("git", ["init", "-q", "-b", "feat"], { cwd: opts.directory });
+  adopt(opts.directory, opts.env);
+  const result = await runHook("autonomy-git-guard.sh", { session_id: "fixture", tool_input: { command: "git push origin main" } }, opts);
   assert.ok(denyReason(result));
 });
 
 test("bash guard rejection denies a push when an active goal has no review verdicts", async () => {
-  const { opts, state, root } = setup();
+  const { opts, root } = setup();
   const repoDir = path.join(root, "reviewed");
   const git = (...args: string[]) => execFileSync("git", args, { cwd: repoDir, stdio: "ignore" });
   execFileSync("git", ["init", "-q", "--bare", path.join(root, "origin.git")], { stdio: "ignore" });
@@ -51,28 +59,19 @@ test("bash guard rejection denies a push when an active goal has no review verdi
   fs.writeFileSync(path.join(repoDir, "b"), "b");
   git("add", "b");
   git("commit", "-qm", "B");
-  fs.writeFileSync(path.join(state, "autonomy.on"), "");
-  execFileSync("bash", [path.join(repo, "scripts/agent-harness/goal.sh"), "set", "review gate goal"], {
-    cwd: repoDir,
-    env: { ...process.env, CLAUDE_PROJECT_DIR: repoDir, ...opts.env },
-    stdio: "ignore",
-  });
+  adopt(repoDir, opts.env);
   const reason = await bashGuardRejection(
-    { tool_input: { command: "git push -u origin feat" }, cwd: repoDir },
+    { session_id: "fixture", tool_input: { command: "git push -u origin feat" }, cwd: repoDir },
     { ...opts, directory: repoDir },
   );
   assert.match(reason ?? "", /review/i);
 });
 
 test("stop gate blocks when a goal is active without a PR", async () => {
-  const { opts, state } = setup();
-  fs.writeFileSync(path.join(state, "autonomy.on"), "");
-  execFileSync("bash", [path.join(repo, "scripts/agent-harness/goal.sh"), "set", "ship it"], {
-    cwd: opts.directory,
-    env: { ...process.env, CLAUDE_PROJECT_DIR: opts.directory, ...opts.env },
-    stdio: "ignore",
-  });
-  const result = await runHook("ship-stop-gate.sh", {}, opts);
+  const { opts } = setup();
+  execFileSync("git", ["init", "-q", "-b", "feat"], { cwd: opts.directory });
+  adopt(opts.directory, opts.env);
+  const result = await runHook("ship-stop-gate.sh", { session_id: "fixture" }, opts);
   assert.ok(blockReason(result));
 });
 
@@ -183,6 +182,20 @@ test("shell tool rejects a pull request body without a visual report", async () 
   await run("tool.execute.before", { tool: "shell", input: { command: "git status" } });
 });
 
+test("CI-first prompt context leaves interactive OpenCode questions available", async () => {
+  const { root } = setup();
+  const directory = path.join(root, "proj");
+  const hooks = path.join(directory, ".claude", "hooks");
+  fs.mkdirSync(hooks, { recursive: true });
+  fs.writeFileSync(path.join(hooks, "autonomy-context.sh"), "cat >/dev/null; echo 'Verification policy: ci-first'\n");
+  const { ctx, run } = fakeContext(directory);
+  await autonomy.setup(ctx as never);
+  const system: Array<{ text: string }> = [];
+  await run("session.context", { sessionID: "ordinary", system });
+  assert.match(system[0].text, /ci-first/);
+  await run("tool.execute.before", { sessionID: "ordinary", tool: "question" });
+});
+
 test("idle stop gate sees running OpenCode child sessions", async () => {
   const { root } = setup();
   const directory = path.join(root, "proj");
@@ -190,7 +203,7 @@ test("idle stop gate sees running OpenCode child sessions", async () => {
   const state = path.join(directory, ".claude", "state");
   fs.mkdirSync(hooks, { recursive: true });
   fs.mkdirSync(state, { recursive: true });
-  fs.writeFileSync(path.join(state, "autonomy.on"), "");
+  fs.writeFileSync(path.join(hooks, "autonomy-context.sh"), "cat >/dev/null; echo AUTONOMOUS MODE ON\n");
   const seen = path.join(root, "seen.json");
   fs.writeFileSync(
     path.join(hooks, "ship-stop-gate.sh"),

@@ -11,13 +11,13 @@ description: >-
 `/ship <goal>` drives one goal from init to a merged PR (method per repo) on the base branch. Each goal gets its own
 worktree and branch. The goal registry is local and untracked: `<git-common-dir>/agent-harness/goals/<slug>.json`, one
 file per goal, and it survives the worktree. `<slug>` is the registry file name that `ship-init` prints as `slug=<slug>`.
-`autonomy.on` stays in the main checkout (`<main>/.claude/state/autonomy.on`). Goal state is one file per repository,
+Goal state is one file per repository,
 branch, and worktree: `<main>/.claude/state/goals/<hash>.json`. The hash covers the git common directory, the worktree
 path, and the branch name (`detached` when HEAD is detached). `goal set`, `pr`, `sha`, `review`, `bump`, `wait`,
 `escalate`, `reset`, `clear`, and `status` read and write the checkout they run in. Run them in the goal worktree,
 `( cd <wt> && agent-harness goal pr <n> )`. `ship-merge` and `cleanup` take a PR and update that PR's registered
 worktree. An old unkeyed `<main>/.claude/state/goal.json` is renamed to `goal.shared.quarantine.json` and is not applied
-to the current branch. In Claude Code, the Stop hook keeps the session working until the PR is merged or the goal
+to the current branch. In an adopted Claude Code session, the Stop hook keeps the session working until the PR is merged or the goal
 escalates. The hook sees the checkout it runs in, so the session for a goal has to be that worktree.
 
 The goal text is `$ARGUMENTS`.
@@ -73,30 +73,31 @@ the no-progress rule, see [Stop conditions](#stop-conditions)).
 ## Config
 
 Read `.claude/agent-harness.json` in the target repo before stage 1. All keys are optional:
-`base`, `requiredChecks`, `reviewStatus`, `reviewStatusCreator`, `verify`, `protectedPaths`, `mergeMethod`,
+`base`, `requiredChecks`, `reviewStatus`, `reviewStatusCreator`, `verificationPolicy`, `verify`, `protectedPaths`, `mergeMethod`,
 `worktreeIdleMinutes`, `goalTokenBudget`.
 Defaults are in the "Autonomous mode" section of this repo's README.
 When the repo has an `.envrc` and `direnv` is installed, harness `gh` calls take their environment from it (the `gh` binary stays pinned). An approved `.envrc` and the files it sources (`.envrc.local`, `.env`) are trusted: autonomy denies writes to `.envrc` and `direnv allow|permit|grant|edit`.
 
 ## Modes
 
-| Mode | Flag | Clarify | Merge |
+| Mode | Session | Clarify | Merge |
 |---|---|---|---|
-| Interactive | off | One AskUserQuestion round on load-bearing unknowns | Ask first, then run `agent-harness ship-merge <pr> --confirmed` |
-| Autonomous | on (`/autonomous on`) | Skipped. Assumptions are logged and pinned in the PR | `agent-harness ship-merge <pr>` (the flag gates it) |
+| Interactive | off | Ask only when a material decision remains | Ask first, then run `agent-harness ship-merge <pr> --confirmed` |
+| Autonomous | on (`/autonomous on`) | Skipped. Assumptions are logged and pinned in the PR | `agent-harness ship-merge <pr>` for the bound PR |
 
-Check the mode with `agent-harness autonomy status`. The rules behind both modes are in the `autonomy` rule
-(`.claude/rules/common/autonomy.md`).
+Run `agent-harness autonomy status` in the goal worktree. Only the user may invoke `/autonomous on`
+after the goal is set. Adoption expires in four hours. Replacing the goal clears it. Preserve an
+existing goal when resuming. Never enable or renew autonomy on behalf of the user.
 
 ## Stages
 
 0. **Init.** The first action of the run. `agent-harness ship-init <type> <scope> <desc> --goal "$ARGUMENTS"`, or
    `--adopt <pr>` to resume. It creates the goal worktree, registers it, and creates the goal's decision log. Details in
    [lifecycle.md](references/lifecycle.md#0-init).
-1. **Clarify.** Ask one dependency-safe AskUserQuestion round, with a recommended option per question.
+1. **Clarify.** Ask only about unresolved decisions that affect the work.
    In autonomous mode skip it and log each assumption with `show-your-work` to the file
    `agent-harness goal decisions-path` prints (one log per goal; teardown archives it).
-2. **Set the goal.** `agent-harness goal set "$ARGUMENTS" <criteria...>`. Criteria: PR merged to the base branch,
+2. **Set the goal.** Skip this step when resuming the same goal. Otherwise run `agent-harness goal set "$ARGUMENTS" <criteria...>`. Criteria: PR merged to the base branch,
    every `requiredChecks` entry green, the `verify` commands green, the `reviewStatus` status successful on the head
    (when configured), zero open review threads.
 2b. **Check open PRs.** Follow the `open-pr-check` skill (`skills/open-pr-check/SKILL.md`) before planning or
@@ -104,7 +105,7 @@ Check the mode with `agent-harness autonomy status`. The rules behind both modes
 3. **Plan.** If the `planner` agent is installed, dispatch to that agent with the goal worktree path. Otherwise the main agent loads the `planner` skill and writes the plan inline. Keep the plan in the log, not in chat.
 4. **Implement.** If `tdd-guide` is installed, dispatch to that agent to write the failing tests. Otherwise the main agent loads the `tdd` skill and writes them inline. If `coder` is installed, dispatch to that agent to implement. Otherwise the main agent loads the `coder` skill and implements inline. Both passes get a 6-field brief per the
    brief contract rule, and the FILES paths sit under the goal worktree. If `git-specialist` is installed, commits go through that agent. Otherwise the main agent loads the `git-workflow` skill and commits inline.
-5. **Verify.** Run the verification yourself with `git -C <wt>` or in the worktree, not through a subagent's
+5. **Verify.** Follow the `verification-gate` skill and project policy. Run the verification yourself with `git -C <wt>` or in the worktree, not through a subagent's
    self-report. Commands are in [lifecycle.md](references/lifecycle.md#5-verify). Redirect each command's full output
    to `<wt>/.reviews/<cmd>.log` and bring only the summary into context:
    `<cmd> > <wt>/.reviews/<cmd>.log 2>&1; echo "exit $?"; tail -n 80 <wt>/.reviews/<cmd>.log`, then

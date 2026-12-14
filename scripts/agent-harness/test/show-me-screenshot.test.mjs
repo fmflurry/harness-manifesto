@@ -129,7 +129,7 @@ function fileUrl(absPath) {
 }
 
 function spawnScript(args, env, cwd) {
-  return spawnSync('/bin/bash', [script, ...args], { encoding: 'utf8', env, cwd });
+  return spawnSync('/bin/bash', [script, ...args], { encoding: 'utf8', env: { ...env, SHOW_ME_PATH_ONLY: '1' }, cwd });
 }
 
 function makeSandbox({ shims = [], env = {}, htmlName = 'page.html' } = {}) {

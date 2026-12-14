@@ -1,5 +1,4 @@
 import { execFile } from "node:child_process";
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -17,10 +16,9 @@ import {
 import { emitKpi } from "../lib/kpi-emit.ts";
 import { isShellTool } from "../lib/tool-names.ts";
 
-const AUTONOMY_FLAG = ".claude/state/autonomy.on";
 const NOTIFY_SCRIPT = path.join(os.homedir(), ".config/opencode/scripts/agent-harness/notify.sh");
 const ASK_DENIED =
-  "Autonomous mode: decide yourself, log the assumption to the file `agent-harness goal decisions-path` prints, continue.";
+  "Autonomous mode: decide within scope, log the assumption to the file `agent-harness goal decisions-path` prints, escalate missing authority.";
 
 /** Fire-and-forget desktop notification; failures are never surfaced. */
 function runNotify(directory: string): Promise<void> {
@@ -38,8 +36,12 @@ export default Plugin.define({
   id: "autonomy",
   async setup(ctx) {
     const directory = ctx.location.directory;
-    const autonomyOn = (): boolean => fs.existsSync(path.join(directory, AUTONOMY_FLAG));
     const opts = { directory };
+    const contextFor = (sessionID: string) =>
+      runHookText("autonomy-context.sh", { session_id: sessionID, cwd: directory }, opts);
+
+    const isAutonomous = async (sessionID: string) =>
+      (await contextFor(sessionID))?.startsWith("AUTONOMOUS MODE ON") === true;
 
     const isSubagentSession = async (sessionID: string): Promise<boolean> => {
       try {
@@ -112,14 +114,13 @@ export default Plugin.define({
     };
 
     await ctx.session.hook("context", async (event) => {
-      if (!autonomyOn()) return;
-      const context = await runHookText("autonomy-context.sh", {}, opts);
+      const context = await contextFor(event.sessionID);
       if (context) event.system.push({ type: "text", text: context });
     });
 
     await ctx.tool.hook("execute.before", async (event) => {
       const tool = event.tool?.toLowerCase();
-      if (tool === "question" && autonomyOn()) {
+      if (tool === "question" && (await isAutonomous(event.sessionID))) {
         emitKpi(directory, ["guard_block", "guard=ask"]);
         throw new Error(ASK_DENIED);
       }
@@ -136,13 +137,13 @@ export default Plugin.define({
       const checkout = { directory: where, dirs: projectHookDirs(directory) };
 
       const reason = await bashGuardRejection(
-        { tool_input: { command: args.command }, cwd: where },
+        { session_id: event.sessionID, tool_input: { command: args.command }, cwd: where },
         checkout,
       );
       if (reason) throw new Error(reason);
 
       const visual = await visualReportRejection(
-        { tool_input: { command: args.command }, cwd: where },
+        { session_id: event.sessionID, tool_input: { command: args.command }, cwd: where },
         checkout,
       );
       if (visual) throw new Error(visual);
@@ -169,7 +170,7 @@ export default Plugin.define({
         }
         if (event.type !== "session.idle") continue;
 
-        if (sessionID && !aborted.has(sessionID) && autonomyOn() && !(await isSubagentSession(sessionID))) {
+        if (sessionID && !aborted.has(sessionID) && (await isAutonomous(sessionID)) && !(await isSubagentSession(sessionID))) {
           if (await runGate(sessionID)) continue;
         }
 
