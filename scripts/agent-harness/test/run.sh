@@ -4243,6 +4243,9 @@ for gate in "${STOP_COPIES[@]}"; do
 done
 LCWD=""
 
+check "review exercises require a checked draft and exact approval" \
+  node --test "$HERE/scripts/agent-harness/test/eval-create.test.mjs"
+
 check "verify-this picks up the generated override and runs its commands" \
   node --test "$HERE/scripts/agent-harness/test/verify-override.test.mjs"
 
