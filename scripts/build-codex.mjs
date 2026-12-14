@@ -25,6 +25,7 @@ const entries = {
   pr: ['Prepare a pull request with a review, visual report and local metrics.', 'skills/git-workflow/SKILL.md'],
   ship: ['Deliver an explicitly requested goal through implementation, PR, CI and merge.', 'skills/ship/SKILL.md'],
   autonomous: ['Manage explicit goal-bound autonomy for this Codex thread.', 'codex-autonomy.md'],
+  'eval-create': ['Draft human-reviewed evaluations from decisions, skills, diffs or mistakes.', 'skills/eval-create/SKILL.md'],
   eval: ['Check harness fixtures offline or inspect an explicit model evaluation.', 'codex-eval.md'],
   'show-me': ['Explain a workflow or architecture using an offline HTML visual.', 'skills/show-me/SKILL.md'],
 };
@@ -91,6 +92,7 @@ export function buildCodex(dir, variant) {
   write(path.join(root, 'guidance.md'), [
     'Harness Manifesto (' + variant + ').',
     variant === 'monolith' ? 'Implement directly and verify the result.' : 'Plan by specialist role. Delegate only if explicitly requested and allowed, otherwise use the role checklists inline.',
+    'When guidance, critical journeys or agent mistakes change, use $fmflurry-harness:eval-create to check coverage and draft missing cases for human review.',
     'Use $fmflurry-harness:harness to find playbooks. Follow project guidance. Stay interactive unless this thread has an active grant.',
   ].join(' '));
   const hooks = {};

@@ -5,6 +5,8 @@ description: "Check independent evidence before reporting success. Respect local
 
 # Verification
 
+Before verification, use the `eval-create` skill on changed rules, ADRs, skills, critical journeys or confirmed agent mistakes. Check for coverage gaps and draft missing cases for human review.
+
 Follow the repository's verification instructions. Read `agent-harness verification-policy` or
 `.claude/agent-harness.json` in the target checkout. Honor explicitly required `verify` commands.
 

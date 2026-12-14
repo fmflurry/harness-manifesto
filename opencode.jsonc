@@ -634,6 +634,11 @@
       "template": "{file:commands/verify.md}\n\n$ARGUMENTS",
       "agent": "conductor",
     },
+    "eval-create": {
+      "description": "Draft an evaluation for human approval",
+      "template": "{file:commands/eval-create.md}\n\n$ARGUMENTS",
+      "agent": "conductor",
+    },
     "eval": {
       "description": "Run evaluation against criteria",
       "template": "{file:commands/eval.md}\n\n$ARGUMENTS",
