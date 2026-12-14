@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harnais · Codex et le harnais</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:44px 28px;background:#faf6ee;color:#39332b;max-width:1120px;font:18px/1.48 system-ui,sans-serif;overflow-wrap:anywhere}
+header{border-top:3px solid #466a55;padding:20px 0 12px}
+small,.key{font:650 13px/1.5 system-ui;letter-spacing:1.6px;text-transform:uppercase;color:#466a55}
+h1,h2,h3{font:normal 48px/1.09 Georgia,serif;margin:14px 0}h2{font-size:30px;margin:26px 0 16px}h3{font-size:25px}p{margin:8px 0}header p{max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+article{background:#fffcf6;border:1px solid #d9cfc0;border-radius:16px;padding:20px 24px;box-shadow:0 6px 21px #3a342c0a}
+code{font:90% ui-monospace,Menlo,monospace;color:#624c2e}
+dl{display:grid;grid-template-columns:repeat(4,1fr);margin:0;padding:16px 0;background:#e1ebdf;border-radius:16px}dl div{padding:0 20px}dt{font:32px Georgia;color:#30543f}dd{margin:5px 0;font-size:16px}
+.note{font-size:15px;color:#62584b;margin:14px 0}
+@media(max-width:750px){body{padding:20px 14px;font-size:16px}.grid,dl{grid-template-columns:1fr;gap:12px}h1{font-size:34px}h2{font-size:26px}article{padding:18px}}
+</style></head>
+<body>
+<header><small>Harness Manifesto &nbsp; / &nbsp; Codex &nbsp; · &nbsp; 0.7.3</small>
+<h1>Ce que Codex charge dans chaque session</h1>
+<p>Un plugin natif expose dix skills. Le développeur choisit les hooks autorisés à contrôler les opérations et à enregistrer des métriques.</p></header>
+<main><div class="grid">
+<article><div class="key">01 &nbsp; Installation</div><h3>Un plugin par profil</h3><p><code>./install-codex.sh</code> installe Monolith par défaut. L’option <code>--variant conductor</code> sélectionne Conductor. Chaque variante utilise la CLI fournie avec le plugin.</p></article>
+<article><div class="key">02 &nbsp; À la demande</div><h3>Dix entrées vers la bibliothèque</h3><p>Le développeur peut lancer <code>$fmflurry-harness:verify</code> pour vérifier un changement. Les procédures, les rôles et les règles détaillées se consultent à la demande.</p></article>
+<article><div class="key">03 &nbsp; Après validation</div><h3>Sept hooks à examiner</h3><p>Dans <strong>Paramètres → Hooks</strong> ou via <code>/hooks</code>, le développeur choisit les contrôles à activer. Ils couvrent notamment les commandes Git, les PR et les fichiers sensibles dans les patchs.</p></article>
+<article><div class="key">04 &nbsp; Autorisation distincte</div><h3>L’autonomie reste désactivée</h3><p>Pour l’activer, il faut un objectif et un accord explicite. L’autorisation s’applique uniquement au fil, au dépôt, au worktree et à la branche concernés pendant quatre heures au maximum.</p></article>
+</div>
+<h2>Ce que les tests ont vérifié</h2>
+<dl><div><dt>2 variantes</dt><dd>Monolith et Conductor</dd></div><div><dt>10 skills</dt><dd>détectés par Codex</dd></div><div><dt>7 hooks</dt><dd>en attente d’accord</dd></div><div><dt>20 / 20</dt><dd>évaluations hors ligne</dd></div></dl>
+<p class="note">Test local avec Codex CLI 0.177.1 dans un profil temporaire. Installation, changement de variante et désinstallation préservent les réglages existants. Aucun appel au modèle.</p>
+<p class="note">Le journal KPI distingue l’hôte <code>codex</code>. Il exclut les prompts, les arguments des outils et les transcriptions. La branche de développement ne disposait pas encore d’événements Codex.</p>
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/settings-opencode  feat/codex-harness  pr n/a. Status: partial. Coverage: empty selection.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr></table>
+<p style="margin:10px 0 0">Tools: N/A</p>
+<p style="margin:4px 0 0">Skills: N/A</p>
+<p style="margin:4px 0 0">Agents: N/A</p>
+<p style="margin:4px 0 0">Failure tools: N/A. Durations: n/a.</p>
+</section>
+</main>
+</body></html>
