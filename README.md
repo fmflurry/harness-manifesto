@@ -89,7 +89,7 @@ On macOS or Linux, install Git, Bash, jq, Node.js 22+ and a Codex CLI with `code
 
 Start a new thread and review the seven [hook definitions](https://developers.openai.com/codex/hooks/) in **Settings → Hooks** or run `/hooks` in the CLI. Codex skips untrusted hooks. These cover session guidance, Git and PR checks for Bash, sensitive filenames in patches, goal progress and local metrics. A Git guard request for confirmation blocks the command and directs you to a terminal. Hooks cover selected tool paths only.
 
-Try `$fmflurry-harness:verify` or `$fmflurry-harness:harness`. Ten entry skills load playbooks on demand. Conductor roles are checklists and delegation follows Codex permissions. Autonomy needs explicit adoption, a goal and a thread ID. Use `$fmflurry-harness:eval` for offline checks. Model runs require a separately configured adapter and model.
+Try `$fmflurry-harness:verify` or `$fmflurry-harness:harness`. Eleven entry skills load playbooks on demand. Conductor roles are checklists and delegation follows Codex permissions. Autonomy needs explicit adoption, a goal and a thread ID. Use `$fmflurry-harness:eval` for offline checks. Model runs require a separately configured adapter and model.
 
 The installer registers a [local marketplace](https://developers.openai.com/plugins/build/plugins) under `$CODEX_HOME/harness-manifesto` (default home `~/.codex`) through the CLI. This directory is generated and replaced on updates. The plugin bundles its own `bin/agent-harness` and preserves other hosts’ wrappers, model settings, sandbox, approvals and MCP configuration. [KPI events](docs/kpi-events.md) record the Codex host without reading transcripts. For a standalone marketplace build, use `node scripts/build-codex.mjs --out NEW_DIRECTORY`.
 
@@ -441,6 +441,8 @@ The comparison table puts Conductor next to Monolith: tasks, tokens per task whe
 agent-harness eval
 agent-harness eval --run-model
 ```
+
+Use [`/eval-create`](skills/eval-create/SKILL.md) with `--from-adr 0118`, `--from-skill review`, `--from-review` or `--from-diff`. During verification the agent checks for gaps and drafts new examples. The CLI checks a wrong answer and the proposed key offline. After a human approves the exact draft, the CLI adds it to `tests/harness-evals`. Run `agent-harness eval --suite tests/harness-evals` to validate the project suite.
 
 `agent-harness eval` runs ten tasks under each of Conductor and Monolith. The default checker runs offline. It verifies the starting state, overlays the reference solution and checks the result. The test-writing task must also detect three faulty implementations. The routing case scores installed skill names and descriptions. Use the checker to validate the suite and its installation. Pass `--suite <directory>` for trusted custom tasks and fixtures. A `json-match review.json` check compares the submitted JSON with the hidden `gold/review.json` by value.
 

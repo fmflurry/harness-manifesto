@@ -85,7 +85,7 @@ Sur macOS ou Linux, installez Git, Bash, jq, Node.js 22+ et la CLI Codex avec `c
 
 Ouvrez un nouveau fil et vérifiez les sept [hooks](https://developers.openai.com/codex/hooks/) dans **Paramètres → Hooks** ou avec `/hooks` dans le terminal. Codex attend votre accord avant de les exécuter. Ils contrôlent notamment les commandes Git, les PR, certains fichiers sensibles dans les patchs et le suivi de l’objectif. Une demande de confirmation du garde Git bloque la commande et indique de la lancer manuellement. Les hooks ne couvrent pas tous les outils.
 
-Essayez `$fmflurry-harness:verify` ou `$fmflurry-harness:harness`. Dix skills donnent accès à la bibliothèque à la demande. Les rôles Conductor servent de guides, toute délégation reste soumise aux règles Codex. L’autonomie exige un objectif, une activation explicite et un identifiant de fil. Les évaluations hors ligne se lancent avec `$fmflurry-harness:eval`.
+Essayez `$fmflurry-harness:verify` ou `$fmflurry-harness:harness`. Onze skills donnent accès à la bibliothèque à la demande. Les rôles Conductor servent de guides, toute délégation reste soumise aux règles Codex. L’autonomie exige un objectif, une activation explicite et un identifiant de fil. Les évaluations hors ligne se lancent avec `$fmflurry-harness:eval`.
 
 Le plugin s’installe pour le profil actif sous `$CODEX_HOME` (par défaut `~/.codex`). Le répertoire `harness-manifesto/` y est généré et remplacé à chaque installation. Les réglages du modèle, les permissions, les serveurs MCP et la CLI globale des autres hôtes sont préservés. Les KPI locaux distinguent `codex` et ignorent les transcriptions. Voir [les événements](kpi-events.md).
 
@@ -420,6 +420,8 @@ Le tableau de comparaison met Conductor à côté de Monolith : tâches, tokens 
 agent-harness eval
 agent-harness eval --run-model
 ```
+
+Utilisez [`/eval-create`](../skills/eval-create/SKILL.md) avec `--from-adr 0118`, `--from-skill review`, `--from-review` ou `--from-diff`. Pendant la vérification, l’agent cherche les lacunes et propose des exercices. Le harnais essaie une réponse erronée et le corrigé hors ligne. Après validation humaine du brouillon, il ajoute l’exercice à `tests/harness-evals`. Lancez `agent-harness eval --suite tests/harness-evals` pour vérifier la suite du projet.
 
 `agent-harness eval` exécute dix tâches pour chacune des variantes Conductor et Monolith. Le mode par défaut fonctionne hors ligne. Il vérifie l’état initial, applique la solution de référence et contrôle le résultat. Le test ajouté doit aussi détecter trois implémentations erronées. Le cas de routage compare les noms et descriptions des skills. Ce mode valide la suite et son installation. Utiliser `--suite <répertoire>` pour des tâches et fixtures de confiance. Le contrôle `json-match review.json` compare le JSON soumis au fichier de référence caché `gold/review.json` par valeur.
 
