@@ -39,7 +39,8 @@ for (const variant of ['monolith', 'conductor']) {
     assert.equal(path.resolve(dir, market.plugins[0].source.path), root);
     assert.equal(read(path.join(root, '.harness-variant')).trim(), variant);
     const skills = fs.readdirSync(path.join(root, 'skills'));
-    assert.equal(skills.length, 10);
+    assert.equal(skills.length, 11);
+    assert.ok(skills.includes('eval-create'));
     for (const name of skills) {
       const file = path.join(root, 'skills', name, 'SKILL.md');
       assert.ok(read(file).includes('name: ' + name + '\n'));
