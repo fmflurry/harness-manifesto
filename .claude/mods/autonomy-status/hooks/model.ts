@@ -9,8 +9,6 @@ export const PALETTE = {
 } as const
 
 export const HARNESS_MARKERS = ['.claude/agent-harness.json', '.claude/state'] as const
-export const AUTONOMY_FLAG = '.claude/state/autonomy.on'
-export const GOAL_FILE = '.claude/state/goal.json'
 
 const GOAL_CLIP = 60
 const STATUSES: readonly GoalStatus[] = ['active', 'escalated', 'done']

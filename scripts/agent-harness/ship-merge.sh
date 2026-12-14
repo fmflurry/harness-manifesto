@@ -39,10 +39,13 @@ resolve_merge_method() {
   echo "${allowed[0]}"
 }
 
-if ! autonomy_on && [ "$confirmed" != "--confirmed" ]; then
+autonomous=0
+if autonomy_on; then
+  autonomous=1
+  [ "$(goal_get '.pr // empty')" = "$pr" ] || refuse "the current goal is not bound to PR #$pr"
+elif [ "$confirmed" != "--confirmed" ]; then
   refuse "autonomy is off and --confirmed was not given"
 fi
-
 view="$(gh_pr_view "$pr" state,baseRefName,isDraft,headRefOid,headRefName,isCrossRepository,files,body)" || refuse "cannot read PR #$pr"
 base="$(base_branch)" || refuse "cannot resolve the base branch"
 head="$(jq -r .headRefOid <<<"$view")"
@@ -66,6 +69,7 @@ problems="$(grep -v '^ci-budget: ' <<<"$problems" || true)"
 # A job GitHub refused to start for budget tested nothing. The owner trusts the local verification instead, and the
 # passing code and security reviews the goal recorded for this exact head are its proof.
 if [ -n "$budget_checks" ]; then
+  [ "$(verification_policy)" != ci-first ] || refuse "ci-first requires CI on the PR head; budget prevented $budget_checks"
   local_reviews_pass "$pr" "$head" \
     || refuse "GitHub Actions did not start $budget_checks (account out of budget), and the goal records no passing code and security review of head ${head:0:8}; verify locally, then record both reviews"
   echo "ship-merge: CI did not run: GitHub Actions refused $budget_checks (account out of budget). Merging on the local verification and reviews of ${head:0:8}." >&2
@@ -76,6 +80,13 @@ method="$(resolve_merge_method "${method:-$(cfg_get '.mergeMethod // empty')}")"
 provenance_repo="$(gh_repo_name)" || refuse "cannot resolve PR repository"
 provenance_view="$(gh_cmd api "repos/$provenance_repo/pulls/$pr" | jq -ce '{baseRefOid:.base.sha,headRefOid:.head.sha,body:(.body // "")}')" || refuse "cannot read PR provenance"
 printf '%s\n' "$provenance_view" | node "$HARNESS_DIR/pr-provenance.mjs" merge-json "$pr" "$head" || refuse "commit provenance check failed"
+if [ "$autonomous" = 1 ]; then
+  # The checkout or session may have changed during the GitHub round trips.
+  goal_scope_select "${CLAUDE_PROJECT_DIR:-$PWD}" "$PWD"
+  goal_bind_file "$STATE_DIR" read || refuse "cannot resolve the current goal"
+  autonomy_on && [ "$(goal_get '.pr // empty')" = "$pr" ] && [ "$GS_BRANCH" = "$branch" ] \
+    || refuse "the current session has no active goal for this PR and branch"
+fi
 if [ "$method" = squash ] && jq -e '.body | contains("## Commit provenance")' <<<"$provenance_view" >/dev/null; then
   squash_body="$(jq -r .body <<<"$provenance_view")"
   gh_pr_merge "$pr" "$method" "$head" "$squash_body" || merge_rc=$?
@@ -92,8 +103,9 @@ if [ -n "$budget_checks" ]; then
 fi
 
 bash -p "$HARNESS_DIR/ado-state.sh" merged "$branch" "$(jq -r '.body // ""' <<<"$view")" || true
-goal_bind_registered_pr "$pr" || true
-goal_update '.status = "done" | del(.gate, .gate_reason)'
+if goal_bind_registered_pr "$pr" || [ "$(goal_get '.pr // empty')" = "$pr" ]; then
+  goal_update '.status = "done" | del(.autonomy, .gate, .gate_reason)'
+fi
 kpi_emit ship outcome=merged "pr=$pr"
 bash -p "$NOTIFY" "done" "PR #$pr merged" "$pr"
 if slug="$(reg_find_by_pr "$pr" 2>/dev/null)"; then

@@ -104,8 +104,8 @@ git init -q --bare "$rg.git"
 git clone -q "$rg.git" "$rg" 2>/dev/null
 ( cd "$rg" && git config user.email t@t && git config user.name t && git checkout -q -b master && echo a >a && git add a && git commit -qm A \
   && git push -q origin master && git checkout -q -b feat && echo b >b && git add b && git commit -qm B ) >/dev/null 2>&1
-: >"$rgs/autonomy.on"
 ( cd "$rg" && AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$rgs" CLAUDE_PROJECT_DIR="$rg" bash "$repo/scripts/agent-harness/goal.sh" set "review gate goal" ) >/dev/null 2>&1
+( cd "$rg" && AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$rgs" CLAUDE_PROJECT_DIR="$rg" HARNESS_SESSION_ID=c bash "$repo/scripts/agent-harness/autonomy.sh" on ) >/dev/null
 payload="$(jq -nc --arg c "git push -u origin feat" --arg d "$rg" '{command:$c,cwd:$d,hook_event_name:"beforeShellExecution",conversation_id:"c"}')"
 out="$(printf '%s' "$payload" | AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$rgs" CLAUDE_PROJECT_DIR="$rg" "$BASH" "$scripts/cursor-adapter.sh" "$guard" beforeShellExecution)"
 check "unreviewed active goal: push denied through the cursor adapter" "$(jq -r .permission <<<"$out")" "deny"

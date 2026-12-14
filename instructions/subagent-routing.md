@@ -60,6 +60,6 @@ There is no "direct trivial edit" escape hatch for the primary anymore. If you f
 ## Subagent Question Protocol
 
 Subagents MUST tag questions they return: `[BLOCKING]` or `[NON-BLOCKING]`.
-- Blocking → conductor attempts socratic resolution first, then `ask` if needed
+- Blocking → follow `question-handling.md` and the current session’s authority
 - Non-blocking → conductor accumulates, reports all at end of job
 See `instructions/question-handling.md` for full protocol.

@@ -4,14 +4,16 @@
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 HOOK="$HERE/.claude/hooks/autonomy-git-guard.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/state"; : >"$TMP/state/autonomy.on"
+git init -q -b profile "$TMP"
+export AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$TMP/state" CLAUDE_PROJECT_DIR="$TMP" HARNESS_SESSION_ID=profile
+( cd "$TMP" && bash "$HERE/scripts/agent-harness/goal.sh" set profiling && bash "$HERE/scripts/agent-harness/autonomy.sh" on ) || exit 1
 
 profile() { # name, then the command that prints the hook input
   local name="$1"; shift
   "$@" >"$TMP/in.txt"
-  jq -Rs --arg d "$HERE" '{cwd:$d,tool_input:{command:.}}' <"$TMP/in.txt" >"$TMP/in.json"
+  jq -Rs --arg d "$TMP" '{session_id:"profile",cwd:$d,tool_input:{command:.}}' <"$TMP/in.txt" >"$TMP/in.json"
   echo "== $name"
-  AGENT_HARNESS_GUARD_PROFILE=1 AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$TMP/state" CLAUDE_PROJECT_DIR="$HERE" \
+  AGENT_HARNESS_GUARD_PROFILE=1 AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$TMP/state" CLAUDE_PROJECT_DIR="$TMP" \
     bash "$HOOK" <"$TMP/in.json" >/dev/null
 }
 distinct_cd() { perl -e 'for $i (1 .. 8000) { print "cd /tmp/d$i\n" }'; }

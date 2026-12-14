@@ -431,6 +431,10 @@ agent-harness eval --run-model
 
 `agent-harness eval` runs ten tasks under each of Conductor and Monolith. The default checker runs offline. It verifies the starting state, overlays the reference solution and checks the result. The test-writing task must also detect three faulty implementations. The routing case scores installed skill names and descriptions. Use the checker to validate the suite and its installation. Pass `--suite <directory>` for trusted custom tasks and fixtures. A `json-match review.json` check compares the submitted JSON with the hidden `gold/review.json` by value.
 
+The `git-guard` workflow runs this checker once on Ubuntu for matching pull requests and pushes to `master`.
+The model run is separate and requires an explicit invocation. A green checker confirms the test fixtures and their
+reference solutions. It cannot establish how an agent would behave.
+
 `--run-model` calls the adapter in `AGENT_HARNESS_EVAL_CMD` once for every task and variant, including routing. The adapter runs in a temporary Git worktree with a temporary HOME. Load the harness selected by `AGENT_HARNESS_VARIANT`, send `AGENT_HARNESS_EVAL_PROMPT` to `AGENT_HARNESS_EVAL_MODEL` (default `grok-4.7-medium`), and write observed metadata as JSON to the path in `AGENT_HARNESS_EVAL_RESULT`. For routing, `skill` must come from the agent's tool trace. A missing or incorrect skill fails that case.
 
 Report the effective `model`, `variant` and `config_sha256` (64 lowercase hex characters) to support comparisons. The runner rejects mismatched model or variant values and warns when configuration evidence is incomplete. Optional fields are `tool` (claude, opencode or cursor), `tokens` and `tool_calls`. Supply only observed values. Each case appends an eval_result event to the KPI journal. Use `--log <path>` for isolated runs.
@@ -940,16 +944,29 @@ The lifecycle for both variants is [How a request moves](#request-flow). The fou
 
 ### Autonomous mode
 
-Autonomous mode lets the agent take one goal from clarification to a merged PR. Turn it on, then run `/ship <goal>`.
-With the flag off, the agent asks before each irreversible step, and a merge needs `--confirmed`. Turning the flag
-on does not start work (`skills/autonomous/SKILL.md`).
+Start a goal with `/ship <goal>` or `agent-harness goal set "<goal>"` in its branch checkout.
+Then use `/autonomous on` in that worktree to adopt it for the current session for four hours.
+The CLI reads the host's `HARNESS_SESSION_ID` or `OPENCODE_SESSION_ID`. If neither is available,
+keep working interactively. Do not invent an ID. Check `agent-harness autonomy status` or revoke with
+`/autonomous off`. A replacement goal, escalation or completion clears adoption. Legacy shared flags are ignored.
+An autonomous merge requires the goal's branch and PR. Interactive merges require user approval and `--confirmed`.
+
+**Project verification.** `agent-harness verification-policy` defaults to `local`. Set `"verificationPolicy": "ci-first"`
+in `.claude/agent-harness.json` to keep focused local checks and leave broad suites to CI. Explicit `verify`
+commands still apply. Report missing or pending results for the current HEAD. This policy requires at least one successful job and a successful result for every required job. A CI budget
+failure blocks merge even with passing reviews. The Stop hook tracks goal progress and supplies no test evidence.
+
+**Hook ownership.** A local Claude installation sets `AGENT_HARNESS_PROJECT_HOOKS=1` in project settings.
+The updated global installer routes standard commands through `dispatch.sh`. Only an enabled project with
+a matching command, event, tool and script file owns that hook. Custom commands remain intact. Missing files,
+unknown matchers and projects without the marker keep the global hook. Update both installations to opt in.
 
 The run is a loop, owned by `skills/ship/SKILL.md`: implement, verify, local review, push and open the PR, CI, then
 `agent-harness ship-merge`. A blocker the agent can fix (a confirmed Important finding, a failing check, a
 conflict, a stale branch, an unresolved thread, a merge refusal) sends it back to fix, then local review again, then
 push, CI and the merge retry. It ends as `done` (the PR is merged and the goal worktree is torn down) or escalated.
 
-**How to launch it.** The goal text is the argument of `/ship`. The flag is also
+**How to launch it.** The goal text is the argument of `/ship`. Use
 `agent-harness autonomy on|off|status` (`scripts/agent-harness/autonomy.sh`). `install.sh` installs that wrapper
 at `~/.local/bin/agent-harness` when Claude Code or OpenCode is an install target. `install-cursor.sh` installs that same wrapper, pointing at `~/.local/share/fmflurry-harness`.
 
@@ -976,7 +993,7 @@ at `~/.local/bin/agent-harness` when Claude Code or OpenCode is an install targe
 SQL changed). The agent confirms each finding against the code. Only a confirmed Important finding blocks. Nit
 and Pre-existing do not. Tags come from the repo's `REVIEW.md` when it exists, otherwise from Finding tags in
 `.claude/agents/code-reviewer.md`. Each verdict is recorded with `agent-harness goal review code|security pass|fail`.
-The push guard (`.claude/hooks/autonomy-git-guard.sh`) denies `git push` and `gh pr create` while an active goal has no
+The push guard (`.claude/hooks/autonomy-git-guard.sh`) denies `git push` and `gh pr create` while an adopted goal has no
 passing code and security verdict for the exact diff (a hash of the diff against `origin/<base>`, ignoring
 `docs/agent-reports/`); pushes to `backup/*` and the report commit are not gated. After the PR is opened it posts one
 summary comment (`skills/ship/references/review-format.md`). That comment is an audit trail. `ship-merge` does not read
@@ -1011,14 +1028,14 @@ set a safety ceiling of `max_fix_iterations` 10. Empty stdin exits 2. The same b
   sessions, and re-prompts with the reason (`instructions/autonomy.md`). Conductor and Monolith use this hook.
 
 **When it escalates.** `skills/ship/SKILL.md` (Human-only) stops for missing credentials, account limits or
-billing (except GitHub Actions refusing jobs for budget, which the merge gate accepts on local reviews), an
+billing (the local policy allows the documented budget exception with verified reviews), an
 external outage, a product decision the repo cannot answer, or an action on the forbidden list.
 It also stops on the skill's no-progress rule, on `goal bump` exit 3, and on the stop-gate caps above. A
 gitleaks finding or a secret exposure stops the run for `security-reviewer` and rotation. An open-PR outcome
 of `Wait or cancel` escalates (`skills/open-pr-check/SKILL.md`). The blocked path keeps the worktree,
 the branch, and the registry (`skills/ship/SKILL.md`, Blocked path).
 
-**What it never does.** Hard limits in `skills/ship/SKILL.md`, and rule (d) in `.claude/rules/common/autonomy.md`:
+**What it never does.** Hard limits in `skills/ship/SKILL.md`, and `skills/autonomy/SKILL.md`:
 
 - Merge only through `agent-harness ship-merge`. Never `gh pr merge`, and never a push to the base branch.
 - Never `git push --mirror`, `git push --all`, or `--no-verify`. Never weaken a check: skip a test, a job, or
@@ -1029,13 +1046,13 @@ the branch, and the registry (`skills/ship/SKILL.md`, Blocked path).
   autonomous mode, and deletes its branches and registry. Never delete a branch except through that teardown,
   `agent-harness cleanup`, `agent-harness prune-backups` for leftover `backup/*` branches, or
   `agent-harness prune-branches` for merged local branches nothing claims.
-- Never merge a PR that matches `protectedPaths` while the flag is on. A human passes `--confirmed`.
+- Never merge a PR that matches `protectedPaths` while the session owns the goal. A human passes `--confirmed`.
 - Never add a label, post a comment, or create a status to get past a `ship-merge` refusal.
 - Never notify for progress. The run does not trigger builds or releases.
 - Never tear down a blocked or escalated goal.
 
 ```bash
-agent-harness autonomy on|off|status     # toggle .claude/state/autonomy.on (gitignored, per machine)
+agent-harness autonomy on|off|status     # adopt the active goal for this session (4h)
 /ship <goal>                             # clarify, implement, PR, review, CI, merge
 agent-harness ship-merge <pr> [--method squash|rebase|merge]  # the only merge path; add --confirmed in interactive mode
 agent-harness notify done "<msg>" <pr>   # notify on question, waiting, done, failure only
@@ -1052,7 +1069,7 @@ agent-harness prune-branches [--confirmed]  # local non-backup branches already 
 The `ship` skill (`skills/ship/`) owns the stages, and the `autonomous` skill runs the toggle. The behaviour rules are
 in `.claude/rules/common/autonomy.md` (Claude Code) and `instructions/autonomy.md` (OpenCode).
 
-**OpenCode.** `plugins/autonomy/index.ts` enforces the flag: it blocks the `question` tool, injects autonomy context, denies forbidden git commands, and re-prompts the session when the stop gate blocks. The toggle state (`.claude/state/autonomy.on`, `goal.json`) is shared with Claude Code, so toggling in either harness toggles both. Toggle from the command palette ("Toggle autonomous mode"), with `/autonomy-toggle`, or with `<leader>u`.
+**OpenCode.** `plugins/autonomy/index.ts` checks session adoption: it blocks the `question` tool, injects autonomy context, denies forbidden git commands, and re-prompts the session when the stop gate blocks. The sidebar reads the active OpenCode session. A Claude session in the same checkout stays independent. Toggle from the command palette ("Toggle autonomous mode"), with `/autonomy-toggle`, or with `<leader>u`.
 
 **Status panel.** `tui-plugins/autonomy-status.tsx` (registered in `tui.json`) shows an ` ● AUTONOMOUS ` or ` ○ manual ` capsule in the session sidebar, then the goal with `PR #n`, `fix i/max`, and the status (`escalated: <reason>`; omitted while active). It refreshes every 3 s and raises a toast on each transition.
 
@@ -1064,6 +1081,7 @@ in `.claude/rules/common/autonomy.md` (Claude Code) and `instructions/autonomy.m
 | `requiredChecks` | `[]` | check-run names that must conclude `success`, `skipped` or `neutral` on the head |
 | `reviewStatus` | unset (no rail) | optional. Set it only when the repo has an external status check. The commit status context that must be `success` on the head |
 | `reviewStatusCreator` | unset (any creator) | optional, used with `reviewStatus`. Login that must have posted the status |
+| `verificationPolicy` | `local` | `ci-first` requires CI for the exact PR head, including when GitHub runs out of budget. |
 | `verify` | unset (verification-gate detection) | commands the ship verify step runs |
 | `protectedPaths` | unset (no rail) | optional regexes. When set, a PR touching a match needs a human merge (`--confirmed`, which prompts) |
 | `mergeMethod` | unset (repo's first allowed: squash, rebase, merge) | optional `squash`, `rebase` or `merge`; overridden by `ship-merge --method`. A method the repo does not allow falls back to its first allowed one |
@@ -1083,11 +1101,11 @@ in `.claude/rules/common/autonomy.md` (Claude Code) and `instructions/autonomy.m
 **Merge gate.** `agent-harness ship-merge` is the merge step of the loop and the only merge path. It checks hard facts,
 not opinions. A refusal is input to the loop: the agent fixes the cause and retries. It refuses unless all of these hold:
 
-- the autonomy flag is on, or `--confirmed` is passed
+- the current session owns the active goal on this PR and branch, or a human approved an interactive merge with `--confirmed`
 - the PR targets the base branch and is not a draft
 - every `requiredChecks` entry passed on the head, and no other check run failed or is pending. A check GitHub
-  Actions refused to start because the account is out of budget (failed payment or spending limit) tested nothing:
-  it counts only when the goal records passing code and security reviews of that exact head. The merge then goes
+  Actions refused to start because the account is out of budget tested nothing. With `ci-first` this blocks merging. Under `local` the following exception applies.
+  It counts only when the goal records passing code and security reviews of that exact head. The merge then goes
   ahead with a warning and a "Merged without CI" comment on the PR. A refused rerun never hides an earlier real
   failure on the same head, and a configured `reviewStatus` is still required.
 - zero unresolved review threads
@@ -1095,7 +1113,7 @@ not opinions. A refusal is input to the loop: the agent fixes the cause and retr
 - no changed path matches `protectedPaths`, unless `--confirmed` is passed (a human merges such a PR)
 - only when `reviewStatus` is configured: the newest status with that context on the head is `success`, and its creator matches `reviewStatusCreator` when set
 
-It then merges pinned to the head SHA. For a goal registered by `ship-init`, it runs `agent-harness teardown-merged-worktree <pr>`, which removes the goal worktree, the remote and local head branch, and the registry file, under the checks in the worktree destruction rule. It never touches the main checkout (`cleanup --no-checkout`), and the goal state (`goal.json`, `autonomy.on`) lives in the main checkout whichever worktree runs the command. For an unregistered PR it runs `agent-harness cleanup <pr>`: that deletes the PR's head branch on the remote and locally (the local branch only when fully merged), deletes the goal's recorded backup branches that the merge contains, moves the others (every pre-rebase snapshot after a squash merge) to `refs/harness/backups/<name>`, and switches the checkout to the updated base. Cleanup never removes a worktree; it reports one that holds the branch. In autonomous mode cleanup needs the goal to track the PR; once the goal worktree is gone, the registry entry is that proof only when it is the one entry for the PR, records the PR's head branch, is not escalated or blocked, its worktree path no longer exists, and no worktree has the branch checked out. An unregistered PR is refused. `--keep-branch` keeps the head branch. The merge method is chosen with `--method squash|rebase|merge`; without it the script uses `mergeMethod` from `.claude/agent-harness.json`, else the repo's first allowed method (squash, rebase, merge). A method the repo disallows falls back to the first allowed one, with a warning.
+It then merges pinned to the head SHA. For a goal registered by `ship-init`, it runs `agent-harness teardown-merged-worktree <pr>`, which removes the goal worktree, the remote and local head branch, and the registry file, under the checks in the worktree destruction rule. It never touches the main checkout (`cleanup --no-checkout`), and the goal state (`.claude/state/goals/<hash>.json`) lives in the main checkout whichever worktree runs the command. For an unregistered PR it runs `agent-harness cleanup <pr>`: that deletes the PR's head branch on the remote and locally (the local branch only when fully merged), deletes the goal's recorded backup branches that the merge contains, moves the others (every pre-rebase snapshot after a squash merge) to `refs/harness/backups/<name>`, and switches the checkout to the updated base. Cleanup never removes a worktree; it reports one that holds the branch. In autonomous mode cleanup needs the goal to track the PR; once the goal worktree is gone, the registry entry is that proof only when it is the one entry for the PR, records the PR's head branch, is not escalated or blocked, its worktree path no longer exists, and no worktree has the branch checked out. An unregistered PR is refused. `--keep-branch` keeps the head branch. The merge method is chosen with `--method squash|rebase|merge`; without it the script uses `mergeMethod` from `.claude/agent-harness.json`, else the repo's first allowed method (squash, rebase, merge). A method the repo disallows falls back to the first allowed one, with a warning.
 
 **Review.** Ship stage 6 runs a thorough local review before any push: `code-reviewer`, `security-reviewer`, and the stack cop
 (`angular-cop` or `dotnet-cop`) on the diff. The agent fixes confirmed Important findings and re-runs the
@@ -1455,11 +1473,31 @@ Le parcours des deux variantes est [Comment une demande avance](#parcours-fr). L
 
 ### Mode autonome
 
-Le mode autonome permet à l'agent de mener un objectif de la clarification jusqu'à une PR fusionnée. Activez-le, puis lancez `/ship <goal>`. Avec le flag désactivé, l'agent demande avant chaque étape irréversible, et une fusion nécessite `--confirmed`. Activer le flag ne démarre aucun travail (`skills/autonomous/SKILL.md`).
+Créez un objectif avec `/ship <objectif>` ou `agent-harness goal set "<objectif>"` sur sa branche.
+Dans le worktree de cet objectif, lancez ensuite `/autonomous on`. L’autorisation vaut quatre heures
+pour cette session, ce dépôt, ce worktree et cette branche. Le CLI utilise `HARNESS_SESSION_ID` ou
+`OPENCODE_SESSION_ID` fourni par l’hôte. Sans cet identifiant, restez en mode interactif.
+Vérifiez avec `agent-harness autonomy status` et désactivez avec `/autonomous off`.
+Un remplacement, une escalade ou la fin de l’objectif annule l’autorisation. Le harnais ignore les anciens
+fichiers d’activation partagés. Une fusion autonome exige la PR et la branche de l’objectif.
+Une fusion interactive exige l’accord de l’utilisateur et `--confirmed`.
+
+**Vérification du projet.** `agent-harness verification-policy` renvoie `local` par défaut.
+Pour réserver les suites lourdes à l’IC, ajoutez `"verificationPolicy": "ci-first"` dans
+`.claude/agent-harness.json`. Conservez les tests ciblés et les commandes `verify` explicites.
+Signalez les résultats manquants ou en attente pour le commit courant. Cette politique exige au moins un job réussi et la réussite de chaque job obligatoire.
+Un dépassement du budget de l’IC bloque la fusion même si les revues sont favorables.
+Le hook Stop vérifie la progression de l’objectif. Il ne prouve pas la réussite des tests.
+
+**Hooks Claude.** L’installation locale déclare `AGENT_HARNESS_PROJECT_HOOKS=1` dans les paramètres
+du projet. L’installation globale met en place `dispatch.sh`. Le hook global s’efface si le projet
+activé déclare la même commande pour l’événement et l’outil et que le fichier est présent.
+Les commandes personnelles sont conservées. En cas de doute, le hook global reste actif.
+Mettez à jour les deux installations pour activer ce mécanisme.
 
 Le run est une boucle, tenue par `skills/ship/SKILL.md` : implémenter, vérifier, revue locale, pousser et ouvrir la PR, CI, puis `agent-harness ship-merge`. Un blocage que l'agent peut corriger (un finding Important confirmé, un check en échec, un conflit, une branche en retard, un fil non résolu, un refus de fusion) le renvoie vers la correction, puis vers une nouvelle revue locale, puis vers le push, la CI et une nouvelle tentative de fusion. Il se termine en `done` (PR fusionnée et worktree du goal retiré) ou escaladé.
 
-**Comment le lancer.** Le texte du goal est l'argument de `/ship`. Le flag est aussi `agent-harness autonomy on|off|status` (`scripts/agent-harness/autonomy.sh`). `install.sh` installe ce wrapper dans `~/.local/bin/agent-harness` quand Claude Code ou OpenCode est une cible d'install. `install-cursor.sh` installe le même wrapper, qui pointe vers `~/.local/share/fmflurry-harness`.
+**Comment le lancer.** Le texte du goal est l'argument de `/ship`. Utilisez `agent-harness autonomy on|off|status` (`scripts/agent-harness/autonomy.sh`). `install.sh` installe ce wrapper dans `~/.local/bin/agent-harness` quand Claude Code ou OpenCode est une cible d'install. `install-cursor.sh` installe le même wrapper, qui pointe vers `~/.local/share/fmflurry-harness`.
 
 - **Claude Code.** Il n'y a pas de `.claude/commands/ship.md`. `/ship <goal>` est le skill `ship`, `skills/ship/SKILL.md`. `install.sh` lance `scripts/sync-skills.sh`, qui le copie vers `~/.claude/skills/ship`. `/autonomous on|off|status` est `skills/autonomous/SKILL.md` (`disable-model-invocation: true`, donc invoqué par l'utilisateur). La règle de comportement est `.claude/rules/common/autonomy.md`. Le hook Stop est `.claude/hooks/ship-stop-gate.sh`, branché depuis `.claude/settings.json`.
 - **OpenCode.** `/ship` et `/autonomous` sont épinglés dans `opencode.jsonc` (`command.ship`, `command.autonomous`), tous deux sur `conductor`, templates `commands/ship.md` et `commands/autonomous.md`. La règle chargée au démarrage est `instructions/autonomy.md`. `plugins/autonomy/index.ts` bloque l'outil `question`, injecte le contexte d'autonomie, refuse les commandes git interdites, et relance la session racine quand le stop gate bloque. La bascule de la barre latérale est `tui-plugins/autonomy-status.tsx` (enregistrée dans `tui.json`) : palette « Toggle autonomous mode », `/autonomy-toggle`, ou `<leader>u`.
@@ -1481,13 +1519,13 @@ Le run est une boucle, tenue par `skills/ship/SKILL.md` : implémenter, vérifie
 - Fusion uniquement par `agent-harness ship-merge`. Jamais `gh pr merge`, et jamais un push vers la branche de base.
 - Jamais `git push --mirror`, `git push --all`, ni `--no-verify`. Jamais affaiblir un check : sauter un test, un job ou un check requis, poser `continue-on-error`, supprimer un check, ou baisser un seuil.
 - Jamais retirer un worktree avec `git worktree remove` brut. `agent-harness worktree-rm <path> --confirmed` retire un worktree propre dont la branche est fusionnée (y compris un squash détecté par `gh pr view --json state`). `agent-harness teardown-merged-worktree <pr>` retire le worktree du goal enregistré après que cette PR est MERGED, en mode autonome, et supprime ses branches et son registre. Jamais supprimer une branche sauf par ce teardown ou `agent-harness cleanup`.
-- Jamais fusionner une PR qui correspond à `protectedPaths` tant que le flag est actif. Un humain passe `--confirmed`.
+- Jamais fusionner une PR qui correspond à `protectedPaths` pendant une session autonome. Un humain passe `--confirmed`.
 - Jamais ajouter un label, publier un commentaire, ou créer un status pour passer un refus de `ship-merge`.
 - Jamais notifier un progrès. Le run ne déclenche ni build ni release.
 - Jamais retirer un goal bloqué ou escaladé.
 
 ```bash
-agent-harness autonomy on|off|status     # bascule .claude/state/autonomy.on (gitignored, par machine)
+agent-harness autonomy on|off|status     # autorisation pour la session et son objectif (4 h)
 /ship <goal>                             # clarifier, implémenter, PR, revue, CI, fusion
 agent-harness ship-merge <pr> [--method squash|rebase|merge]  # seul chemin de fusion; ajouter --confirmed en mode interactif
 agent-harness notify done "<msg>" <pr>   # notifier uniquement sur question, waiting, done, failure

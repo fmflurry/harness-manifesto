@@ -500,7 +500,7 @@ test('hooks are registered for Claude, Cursor, OpenCode, and project installs', 
   const settings = JSON.parse(fs.readFileSync(path.join(repo, '.claude/settings.json'), 'utf8'));
   const post = settings.hooks.PostToolUse.flatMap((entry) => entry.hooks.map((hook) => hook.command));
   assert.equal(post.includes('bash ~/.claude/hooks/kpi-emit.sh'), true);
-  const install = fs.readFileSync(path.join(repo, 'install.sh'), 'utf8');
+  const install = fs.readFileSync(path.join(repo, 'scripts/lib/claude-settings.sh'), 'utf8');
   assert.match(install, /addhook\("PostToolUse"; ""; "bash " \+ \$h \+ "\/kpi-emit\.sh"\)/);
   const config = JSON.parse(fs.readFileSync(path.join(repo, 'scripts/cursor-plugin/config.json'), 'utf8'));
   const built = buildHooks(settings, config.hooks.include);
@@ -767,6 +767,31 @@ test('the global hook skips when settings run the project script', () => {
   assert.equal(ran.status, 0, ran.stderr);
   assert.match(ran.stderr, /project hook is registered/);
   assert.equal(fs.existsSync(log), false);
+});
+
+test('a project PostToolUse registration leaves the global SessionStart KPI intact', () => {
+  const home = tmpdir();
+  const project = path.join(home, 'project');
+  const log = path.join(home, 'events.jsonl');
+  const enabled = { AGENT_HARNESS_PROJECT_HOOKS: '1' };
+  const global = path.join(home, '.claude/hooks');
+  fs.mkdirSync(global, { recursive: true });
+  fs.copyFileSync(emit, path.join(global, 'kpi-emit.sh'));
+  fs.copyFileSync(path.join(repo, '.claude/hooks/dispatch.sh'), path.join(global, 'dispatch.sh'));
+  fs.mkdirSync(path.join(project, '.claude/hooks'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.claude/hooks/kpi-emit.sh'), 'exit 9');
+  fs.writeFileSync(path.join(project, '.claude/settings.json'), JSON.stringify({
+    env: enabled, hooks: { PostToolUse: [{ hooks: [
+      { type: 'command', command: 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/kpi-emit.sh"' },
+    ] }] },
+  }));
+  assert.equal(spawnSync('git', ['init', '-q', '-b', 'feat'], { cwd: project }).status, 0);
+  const ran = spawnSync('bash', [path.join(global, 'dispatch.sh'), 'kpi-emit.sh'], {
+    cwd: project, encoding: 'utf8', env: { ...emitEnv(home, log), ...enabled, CLAUDE_PROJECT_DIR: project },
+    input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'started' }),
+  });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(log, 'utf8')).kind, 'session_start');
 });
 
 test('report dedupes identical guard blocks and keeps different guards', () => {

@@ -2,6 +2,12 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.7.2] - 2026-12-14
+
+- Scope autonomous behavior to an explicitly adopted goal for one session, checkout and branch. Keep base branch protections interactive.
+- Read project verification policy and load detailed shipping and verification guidance on demand.
+- Harden evaluation fixtures and Windows commit provenance.
+
 ## [0.7.1] - 2026-12-10
 
 - Add Antigravity (`agy`) harness plugin builder (`scripts/build-agy.mjs`), hook adapter (`scripts/agy/agy-adapter.sh`), and installer (`install-agy.sh`). `.claude/hooks/kpi-emit.sh` and `scripts/agent-harness/kpi-feature.mjs` now recognize `agy` as a host alongside `opencode`, `claude`, and `cursor`, and `HARNESS_VERSION` in `kpi-emit.sh` matches `0.7.1`.

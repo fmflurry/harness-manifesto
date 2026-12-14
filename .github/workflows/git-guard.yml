@@ -5,10 +5,14 @@ on:
     branches: [master]
     paths: &paths
       - '.claude/hooks/**'
-      - '.claude/rules/common/windows-cross-platform.md'
-      - 'instructions/windows-cross-platform.md'
       - 'plugins/**/hooks/**'
       - 'scripts/agent-harness/**'
+      - 'scripts/lib/**'
+      - 'evals/**'
+      - '.claude/rules/common/**'
+      - 'instructions/**'
+      - 'bootstrap.ps1'
+      - 'install.sh'
       - 'scripts/check-script-modes.sh'
       - 'scripts/cursor-plugin/test-hooks.sh'
       - '.gitattributes'
@@ -63,7 +67,10 @@ jobs:
           bash scripts/check-portable-symlinks.sh
           SCRIPT_MODES_BASE="origin/${{ github.base_ref || 'master' }}" bash scripts/check-script-modes.sh
       - name: Windows cross-platform regression tests
-        run: node --test scripts/agent-harness/test/windows-cross-platform.test.mjs
+        run: node --test scripts/agent-harness/test/windows-cross-platform.test.mjs scripts/agent-harness/test/session.test.mjs
+      - name: Check evaluation fixtures and reference solutions
+        if: matrix.name == 'ubuntu mawk'
+        run: node scripts/agent-harness/eval-run.mjs --log "$RUNNER_TEMP/agent-harness-eval.jsonl"
       - name: Guard tests
         run: RUN_ONLY=guard bash scripts/agent-harness/test/run.sh
       - name: Guard tests under the system bash 3.2

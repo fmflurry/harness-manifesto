@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs a seeded corpus of shell commands through the 0.4.8 autonomy git guard and the current one,
-// autonomy on and off, and fails on any difference in stdout or exit code.
+// in both modes. Keep intended policy changes separate from unexpected differences.
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -30,7 +30,12 @@ git(repo, 'worktree', 'add', '-q', '-b', 'feat/x', wt)
 mkdirSync(join(repo, 'sub'), { recursive: true })
 const states = { on: join(tmp, 'state-on'), off: join(tmp, 'state-off') }
 for (const dir of Object.values(states)) mkdirSync(dir)
-writeFileSync(join(states.on, 'autonomy.on'), '')
+writeFileSync(join(states.on, 'autonomy.on'), '') // legacy baseline only
+for (const args of [['goal', 'set', 'guard comparison'], ['autonomy', 'on']]) {
+  execFileSync('bash', [join(root, 'scripts/agent-harness/agent-harness.sh').replaceAll('\\', '/'), ...args], {
+    cwd: repo, env: { ...process.env, AGENT_HARNESS_TEST: '1', AGENT_STATE_DIR: states.on, CLAUDE_PROJECT_DIR: repo, HARNESS_SESSION_ID: 'diff' }
+  })
+}
 
 let seed = 20261019
 const rnd = () => {
@@ -100,7 +105,7 @@ const run = (shell, script, command, mode) => new Promise((done, fail) => {
   child.stderr.on('data', (d) => err.push(d))
   child.on('error', fail)
   child.on('close', (code) => done({ code, out: Buffer.concat(out).toString(), err: Buffer.concat(err).toString() }))
-  child.stdin.end(JSON.stringify({ cwd: repo, tool_input: { command } }))
+  child.stdin.end(JSON.stringify({ session_id: 'diff', cwd: repo, tool_input: { command } }))
 })
 
 const shells = ['bash']
@@ -231,6 +236,7 @@ function executedShell(command) {
 
 const GUARDED = /\bgit\s+push\b|\bgh\s+pr\s+(merge|create)\b|\bgit\s+reset\s+--hard\b|\bgit\s+worktree\s+(remove|move|prune)\b|\brm\s+-[^\n]*\brf\b|[<>]\s*\.(claude|github|opencode)\b/
 
+const stricter = []
 const diffs = []
 const relaxations = []
 const stderrRuns = []
@@ -245,6 +251,15 @@ const worker = async () => {
     if (a.code === b.code && a.out === b.out) continue
     const from = decisionOf(a.out)
     const to = decisionOf(b.out)
+    // A real adopted goal also requires review evidence. Interactive mode
+    // protects the base branch and broad refspecs even without adoption.
+    if (from === 'allow' && to === 'deny' && a.code === 0 && b.code === 0 &&
+        /\bgit\b.*\bpush\b/s.test(command) &&
+        ((mode === 'on' && /cannot compute review key/.test(b.out)) ||
+         (mode === 'off' && /Blocked by git-guard:/.test(b.out)))) {
+      stricter.push({ shell, mode, command })
+      continue
+    }
     if (from === 'deny' && to === 'allow' && a.code === b.code && !GUARDED.test(executedShell(command))) {
       relaxations.push({ shell, mode, command })
       continue
@@ -254,7 +269,7 @@ const worker = async () => {
 }
 await Promise.all(Array.from({ length: 4 }, worker))
 
-console.log(`guard differential: ${cases.length} cases x ${shells.length} shell(s) x 2 modes = ${jobs.length} comparisons vs ${baselineSha}, ${diffs.length} differences, ${relaxations.length} intended relaxations`)
+console.log(`guard differential: ${cases.length} cases x ${shells.length} shell(s) x 2 modes = ${jobs.length} comparisons vs ${baselineSha}, ${diffs.length} differences, ${relaxations.length} intended relaxations, ${stricter.length} newly guarded pushes`)
 console.log(`decisions: ${seen.deny} deny, ${seen.ask} ask, ${seen.allow} allow`)
 if (seen.deny === 0 || seen.allow === 0) { console.log('corpus exercised only one decision'); process.exit(1) }
 for (const d of diffs.slice(0, 10)) {

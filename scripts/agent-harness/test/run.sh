@@ -110,12 +110,13 @@ scoped_goal_file() {
   ( cd "$dir" && env -u AGENT_STATE_DIR -u CLAUDE_PROJECT_DIR -u AGENT_HARNESS_TEST bash -c '. "$1/lib.sh"; printf "%s\n" "$GOAL_FILE"' _ "$H" )
 }
 CFG="$TMP/proj/.claude/agent-harness.json"
+export HARNESS_SESSION_ID=fixture
 export FX GH_BIN="$TMP/gh" ORCA_BIN="$TMP/orca" AGENT_STATE_DIR="$TMP/state" CLAUDE_PROJECT_DIR="$TMP/proj" AGENT_HARNESS_DIR="$H" AGENT_HARNESS_TEST=1 AGENT_HARNESS_KPI=0
 unset ORCA_WORKTREE_ID GITHUB_ACTIONS TLTB_STATE_DIR
 # lib.sh falls back to $PWD when CLAUDE_PROJECT_DIR is not a repo; never let that be the caller's checkout.
 cd "$TMP" || exit 1
-reset() { rm -rf "$TMP/state/goals"; rm -f "$FX"/*.log "$FX"/annotations.json "$FX"/job.json "$FX"/checks_all.json "$FX"/merge.* "$FX"/merge_settings.txt "$FX"/open_prs.json "$FX"/branch.json "$FX"/branch.gone "$FX"/branch.err "$FX"/list.fail "$FX"/default_branch "$FX"/graphql.off "$FX"/graphql.502 "$FX"/rest.fail "$FX"/pull.patch "$FX"/pull2.patch "$FX"/pull.reads "$FX"/graphql.transport "$FX"/graphql.getrest "$FX"/pulls.malformed "$FX"/pulls.fail "$FX"/files.3000 "$FX"/files.2999 "$FX"/comments.json "$TMP/state"/* "$CFG"; }
-flag_on() { : >"$TMP/state/autonomy.on"; }
+reset() { rm -rf "$TMP/state/goals" "$TMP/state/decisions"; rm -f "$FX"/*.log "$FX"/annotations.json "$FX"/job.json "$FX"/checks_all.json "$FX"/merge.* "$FX"/merge_settings.txt "$FX"/open_prs.json "$FX"/branch.json "$FX"/branch.gone "$FX"/branch.err "$FX"/list.fail "$FX"/default_branch "$FX"/graphql.off "$FX"/graphql.502 "$FX"/rest.fail "$FX"/pull.patch "$FX"/pull2.patch "$FX"/pull.reads "$FX"/graphql.transport "$FX"/graphql.getrest "$FX"/pulls.malformed "$FX"/pulls.fail "$FX"/files.3000 "$FX"/files.2999 "$FX"/comments.json "$TMP/state"/* "$CFG"; }
+flag_on() { : >"$TMP/state/fixture-active"; }
 cfg_ci() { echo '{"base":"master","requiredChecks":["gate","export"],"reviewStatus":"tltb-review","reviewStatusCreator":"github-actions[bot]"}' >"$CFG"; }
 
 git init -q --bare "$TMP/origin.git"
@@ -184,10 +185,11 @@ check "state dir: TLTB_STATE_DIR honoured as fallback" test -f "$TMP/legacy/goal
 ( AGENT_STATE_DIR="$TMP/primary" TLTB_STATE_DIR="$TMP/legacy2" bash "$H/goal.sh" set g5 )
 check "state dir: AGENT_STATE_DIR wins over TLTB_STATE_DIR" test -f "$TMP/primary/goal.json"
 check "state dir: legacy dir untouched when AGENT_STATE_DIR set" test ! -e "$TMP/legacy2/goal.json"
-( AGENT_STATE_DIR="$TMP/ctxdir" bash "$H/autonomy.sh" on ) >/dev/null
-out="$(AGENT_STATE_DIR="$TMP/ctxdir" bash "$HOOKS/autonomy-context.sh" </dev/null)"
+( cd "$SDR" && export AGENT_STATE_DIR="$TMP/ctxdir" CLAUDE_PROJECT_DIR="$SDR" &&
+  bash "$H/goal.sh" set fixture && bash "$H/autonomy.sh" on ) >/dev/null
+out="$(cd "$SDR" && export CLAUDE_PROJECT_DIR="$SDR" && AGENT_STATE_DIR="$TMP/ctxdir" bash "$HOOKS/autonomy-context.sh" <<<'{"session_id":"fixture"}' )"
 check "state dir: hooks honour AGENT_STATE_DIR" grep -q 'AUTONOMOUS MODE ON' <<<"$out"
-out="$(env -u AGENT_STATE_DIR TLTB_STATE_DIR="$TMP/ctxdir" bash "$HOOKS/autonomy-context.sh" </dev/null)"
+out="$(cd "$SDR" && export CLAUDE_PROJECT_DIR="$SDR" && env -u AGENT_STATE_DIR TLTB_STATE_DIR="$TMP/ctxdir" bash "$HOOKS/autonomy-context.sh" <<<'{"session_id":"fixture"}' )"
 check "state dir: hooks honour TLTB_STATE_DIR fallback" grep -q 'AUTONOMOUS MODE ON' <<<"$out"
 
 # ---- env overrides are honoured only under AGENT_HARNESS_TEST=1
@@ -210,19 +212,21 @@ check "env gate: stub gh never called without AGENT_HARNESS_TEST" test ! -e "$FX
 excl() { local n; n="$(grep -Fxc '.claude/state/' "$1/.git/info/exclude" 2>/dev/null || true)"; echo "${n:-0}"; }
 auto_in() { ( cd "$1" && env -u AGENT_STATE_DIR -u TLTB_STATE_DIR CLAUDE_PROJECT_DIR="$1" bash "$H/autonomy.sh" "${@:2}" ); }
 EX="$TMP/ex"; git init -q "$EX"
+( cd "$EX" && env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$PWD" bash "$H/goal.sh" set fixture )
 auto_in "$EX" on >/dev/null
-check "autonomy on: creates flag under project state" test -f "$EX/.claude/state/autonomy.on"
+check "autonomy on: adopts the branch goal" test "$(auto_in "$EX" status)" = "autonomy: on"
 check "autonomy on: adds .claude/state/ to .git/info/exclude" test "$(excl "$EX")" = 1
 auto_in "$EX" on >/dev/null
 check "autonomy on: exclude entry is idempotent" test "$(excl "$EX")" = 1
 EX2="$TMP/ex2"; git init -q "$EX2"; echo '.claude/state/' >"$EX2/.gitignore"
+( cd "$EX2" && env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$PWD" bash "$H/goal.sh" set fixture )
 auto_in "$EX2" on >/dev/null
 check "autonomy on: leaves exclude alone when already ignored" test "$(excl "$EX2")" = 0
 PLAIN="$TMP/plain"; mkdir -p "$PLAIN"
 ( cd "$PLAIN" && env -u AGENT_STATE_DIR GIT_CEILING_DIRECTORIES="$TMP" CLAUDE_PROJECT_DIR="$PLAIN" bash "$H/autonomy.sh" on ) >/dev/null 2>&1
-check "autonomy on: works outside a git repo" test -f "$PLAIN/.claude/state/autonomy.on"
+check "autonomy on: refuses outside a git repo" test $? -ne 0 -a ! -e "$PLAIN/.claude/state/autonomy.on"
 auto_in "$EX" off >/dev/null
-check "autonomy off removes flag" test ! -e "$EX/.claude/state/autonomy.on"
+check "autonomy off clears adoption" test "$(auto_in "$EX" status)" = "autonomy: off"
 
 # ---- hooks are no-ops without a flag file
 NOOP="$TMP/noop"; git init -q "$NOOP"
@@ -240,13 +244,17 @@ noop git-guard autonomy-git-guard.sh '{"tool_input":{"command":"gh pr merge 1"}}
 noop stop-gate ship-stop-gate.sh '{"stop_hook_active":false}'
 noop orca-notify orca-notify.sh '{"notification_type":"permission_prompt","message":"m"}'
 
+git init -q -b feat "$TMP/proj"
+cd "$TMP/proj" || exit 1
+test_goal="$(bash -c '. "$1/lib.sh"; echo "$GOAL_FILE"' _ "$H")"
 # ---- ask-guard
 reset
-flag_on
-out="$(echo '{"tool_input":{"questions":[{"question":"Which?"}]}}' | bash "$HOOKS/autonomy-ask-guard.sh")"
+bash "$H/goal.sh" set fixture
+bash "$H/autonomy.sh" on >/dev/null
+out="$(echo '{"session_id":"fixture","tool_input":{"questions":[{"question":"Which?"}]}}' | bash "$HOOKS/autonomy-ask-guard.sh")"
 check "ask-guard denies when on" test "$(jq -r .hookSpecificOutput.permissionDecision <<<"$out")" = deny
-rm -f "$TMP/state/autonomy.on"
-out="$(echo '{"tool_input":{"questions":[{"question":"Which?"}]}}' | ORCA_WORKTREE_ID=repo::/p bash "$HOOKS/autonomy-ask-guard.sh")"
+bash "$H/autonomy.sh" off >/dev/null
+out="$(echo '{"session_id":"fixture","tool_input":{"questions":[{"question":"Which?"}]}}' | ORCA_WORKTREE_ID=repo::/p bash "$HOOKS/autonomy-ask-guard.sh")"
 check "ask-guard silent when off" test -z "$out"
 check "ask-guard notifies when off" grep -q -- 'question: Which?' "$FX/orca.log"
 
@@ -276,25 +284,25 @@ check "notify writes step summary in Actions" grep -q '^\*\*failure\*\*: boom' "
 
 # ---- autonomy-context
 reset
-out="$(bash "$HOOKS/autonomy-context.sh" </dev/null)"
+out="$(bash "$HOOKS/autonomy-context.sh" <<<'{"session_id":"fixture"}')"
 check "autonomy-context silent when off" test -z "$out"
-flag_on; bash "$H/goal.sh" set "ctx goal"
-out="$(bash "$HOOKS/autonomy-context.sh" </dev/null)"
+bash "$H/goal.sh" set "ctx goal"; bash "$H/autonomy.sh" on >/dev/null
+out="$(bash "$HOOKS/autonomy-context.sh" <<<'{"session_id":"fixture"}')"
 check "autonomy-context prints block when on" grep -q 'AUTONOMOUS MODE ON' <<<"$out"
 check "autonomy-context prints goal" grep -q 'Goal: ctx goal' <<<"$out"
 
 # ---- goal.sh
 reset
 bash "$H/goal.sh" set "ship it" "crit a" "crit b"
-check "goal criteria array" test "$(jq '.criteria | length' "$TMP/state/goal.json")" = 2
-check "goal default fix ceiling is 10" test "$(jq -r .max_fix_iterations "$TMP/state/goal.json")" = 10
-jq '.max_fix_iterations = 2' "$TMP/state/goal.json" >"$TMP/g" && mv "$TMP/g" "$TMP/state/goal.json"
+check "goal criteria array" test "$(jq '.criteria | length' "$test_goal")" = 2
+check "goal default fix ceiling is 10" test "$(jq -r .max_fix_iterations "$test_goal")" = 10
+jq '.max_fix_iterations = 2' "$test_goal" >"$TMP/g" && mv "$TMP/g" "$test_goal"
 printf 'code:a.sh\n' | bash "$H/goal.sh" bump; check "bump within max" test $? -eq 0
 printf 'code:b.sh\n' | ORCA_WORKTREE_ID='repo::/p' bash "$H/goal.sh" bump; rc=$?
 check "bump past max exits 3" test $rc -eq 3
-check "bump past max escalates" test "$(jq -r .status "$TMP/state/goal.json")" = escalated
+check "bump past max escalates" test "$(jq -r .status "$test_goal")" = escalated
 check "bump past max notifies" grep -q 'failure:' "$FX/orca.log"
-check "bump past max records reason" test "$(jq -r .reason "$TMP/state/goal.json")" = "fix iterations exhausted (2)"
+check "bump past max records reason" test "$(jq -r .reason "$test_goal")" = "fix iterations exhausted (2)"
 reset
 printf 'code:a.sh\n' | bash "$H/goal.sh" bump; check "bump with no goal file exits 0" test $? -eq 0
 
@@ -304,8 +312,8 @@ reset; bash "$H/goal.sh" set g-fp
 bumpfp 'code:src/a.sh:12\nci:Gate\n'; check "bump first fingerprint exits 0" test $? -eq 0
 bumpfp 'code:src/a.sh:12\nci:Gate\n'; rc=$?
 check "bump same fingerprint twice exits 3" test $rc -eq 3
-check "bump same fingerprint escalates" test "$(jq -r .status "$TMP/state/goal.json")" = escalated
-check "bump same fingerprint reason says no progress" grep -q 'no progress' "$TMP/state/goal.json"
+check "bump same fingerprint escalates" test "$(jq -r .status "$test_goal")" = escalated
+check "bump same fingerprint reason says no progress" grep -q 'no progress' "$test_goal"
 reset; bash "$H/goal.sh" set g-fp2
 bumpfp 'Code:src/a.sh:12\nci:gate\n'
 bumpfp 'ci:GATE\nCODE:src/a.sh:99\nci:gate\n'; rc=$?
@@ -313,72 +321,72 @@ check "bump reordered, relined, duplicated fingerprint is the same (exit 3)" tes
 reset; bash "$H/goal.sh" set g-fp3
 bumpfp 'code:src/a.sh\n'
 bumpfp 'code:src/b.sh\n'; check "bump different fingerprint exits 0" test $? -eq 0
-check "bump different fingerprint stays active" test "$(jq -r .status "$TMP/state/goal.json")" = active
+check "bump different fingerprint stays active" test "$(jq -r .status "$test_goal")" = active
 reset; bash "$H/goal.sh" set g-fp4
 allok=0; for l in a b c d e f g h i; do bumpfp "code:file-$l\n" || allok=1; done
 check "bump 9 distinct fingerprints all exit 0" test $allok -eq 0
 bumpfp 'code:file-j\n'; rc=$?
 check "bump 10th round hits the ceiling (exit 3)" test $rc -eq 3
-check "bump ceiling escalates" test "$(jq -r .status "$TMP/state/goal.json")" = escalated
+check "bump ceiling escalates" test "$(jq -r .status "$test_goal")" = escalated
 reset; bash "$H/goal.sh" set g-fp5
 bash "$H/goal.sh" bump </dev/null >/dev/null 2>&1; rc=$?
 check "bump with empty stdin exits 2" test $rc -eq 2
-check "bump with empty stdin leaves goal active" test "$(jq -r .status "$TMP/state/goal.json")" = active
+check "bump with empty stdin leaves goal active" test "$(jq -r .status "$test_goal")" = active
 reset
 bash "$H/goal.sh" set g2
 bash "$H/goal.sh" escalate "needs a human"; rc=$?
 check "escalate exits 0" test $rc -eq 0
-check "escalate sets status and reason" test "$(jq -r '.status + "|" + .reason' "$TMP/state/goal.json")" = "escalated|needs a human"
+check "escalate sets status and reason" test "$(jq -r '.status + "|" + .reason' "$test_goal")" = "escalated|needs a human"
 
 # ---- stop-gate
-stop() { echo '{"stop_hook_active":false}' | bash "$HOOKS/ship-stop-gate.sh"; }
+stop() { echo '{"session_id":"fixture","stop_hook_active":false}' | bash "$HOOKS/ship-stop-gate.sh"; }
 reset; green_fixtures
 bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
 out="$(stop)"
 check "stop-gate no-op when flag off" test -z "$out"
-flag_on
+bash "$H/autonomy.sh" on >/dev/null
 mutate '.state="MERGED"' view.json
 out="$(stop)"
 check "stop-gate allows on MERGED" test -z "$out"
-check "stop-gate marks done" test "$(jq -r .status "$TMP/state/goal.json")" = "done"
+check "stop-gate marks done" test "$(jq -r .status "$test_goal")" = "done"
 
-reset; green_fixtures; flag_on
-bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
+reset; green_fixtures
+bash "$H/goal.sh" set g; bash "$H/autonomy.sh" on >/dev/null; bash "$H/goal.sh" pr 5
 out="$(stop)"
 check "stop-gate blocks when PR not merged" test "$(jq -r .decision <<<"$out")" = block
 check "stop-gate reason names ship-merge" grep -Eq 'ship-merge(\.sh)? 5' <<<"$out"
 
-reset; green_fixtures; flag_on
-bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5; bash "$H/goal.sh" sha "$HEAD_SHA"
+reset; green_fixtures
+bash "$H/goal.sh" set g; bash "$H/autonomy.sh" on >/dev/null; bash "$H/goal.sh" pr 5; bash "$H/goal.sh" sha "$HEAD_SHA"
 for _ in 1 2 3 4; do out="$(stop)"; done
 check "stop-gate still blocks at 4 no-progress" test "$(jq -r .decision <<<"$out")" = block
 out="$(stop)"
 check "stop-gate escalates after 5 no-progress" test -z "$out"
-check "stop-gate escalated status" test "$(jq -r .status "$TMP/state/goal.json")" = escalated
-check "stop-gate records reason" grep -q 'no progress after 5 stop blocks: PR #5 is not merged' "$TMP/state/goal.json"
+check "stop-gate escalated status" test "$(jq -r .status "$test_goal")" = escalated
+check "stop-gate records reason" grep -q 'no progress after 5 stop blocks: PR #5 is not merged' "$test_goal"
 
-reset; green_fixtures; flag_on
-bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
-jq '.total_blocks = 29 | .stop_blocks = 0' "$TMP/state/goal.json" >"$TMP/g" && mv "$TMP/g" "$TMP/state/goal.json"
+reset; green_fixtures
+bash "$H/goal.sh" set g; bash "$H/autonomy.sh" on >/dev/null; bash "$H/goal.sh" pr 5
+jq '.total_blocks = 29 | .stop_blocks = 0' "$test_goal" >"$TMP/g" && mv "$TMP/g" "$test_goal"
 out="$(stop)"
 check "stop-gate total cap escalates despite head change" test -z "$out"
-check "stop-gate total cap reason" grep -q 'total stop blocks reached 30' "$TMP/state/goal.json"
+check "stop-gate total cap reason" grep -q 'total stop blocks reached 30' "$test_goal"
 
-reset; green_fixtures; flag_on
-bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5; bash "$H/goal.sh" sha "$HEAD_SHA"
-jq '.stop_blocks = 3' "$TMP/state/goal.json" >"$TMP/g" && mv "$TMP/g" "$TMP/state/goal.json"
+reset; green_fixtures
+bash "$H/goal.sh" set g; bash "$H/autonomy.sh" on >/dev/null; bash "$H/goal.sh" pr 5; bash "$H/goal.sh" sha "$HEAD_SHA"
+jq '.stop_blocks = 3' "$test_goal" >"$TMP/g" && mv "$TMP/g" "$test_goal"
 mutate '.headRefOid="newhead"' view.json; stop >/dev/null
-check "stop-gate resets stop_blocks on head change" test "$(jq -r .stop_blocks "$TMP/state/goal.json")" = 0
-check "stop-gate head change still counts toward total_blocks" test "$(jq -r .total_blocks "$TMP/state/goal.json")" = 1
+check "stop-gate resets stop_blocks on head change" test "$(jq -r .stop_blocks "$test_goal")" = 0
+check "stop-gate head change still counts toward total_blocks" test "$(jq -r .total_blocks "$test_goal")" = 1
 
 # ---- stop-gate token budget
-tstop() { jq -cn --arg t "$1" '{stop_hook_active:false, transcript_path:$t}' | bash "$HOOKS/ship-stop-gate.sh"; }
+tstop() { jq -cn --arg t "$1" '{session_id:"fixture",stop_hook_active:false, transcript_path:$t}' | bash "$HOOKS/ship-stop-gate.sh"; }
 usage_line() { jq -cn --arg id "$1" --arg ts "$2" --argjson i "$3" --argjson cr "$4" --argjson cw "$5" --argjson o "$6" '{type:"assistant",timestamp:$ts,message:{id:$id,usage:{input_tokens:$i,cache_read_input_tokens:$cr,cache_creation_input_tokens:$cw,output_tokens:$o}}}'; }
 TR="$TMP/transcripts/session.jsonl"
 rm -rf "$TMP/transcripts"; mkdir -p "$TMP/transcripts/session/subagents"
-reset; green_fixtures; flag_on
-bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
-check "goal set records started_at" grep -Eq '"started_at": "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z"' "$TMP/state/goal.json"
+reset; green_fixtures
+bash "$H/goal.sh" set g; bash "$H/autonomy.sh" on >/dev/null; bash "$H/goal.sh" pr 5
+check "goal set records started_at" grep -Eq '"started_at": "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z"' "$test_goal"
 echo '{"goalTokenBudget":1000}' >"$CFG"
 usage_line m0 2000-01-01T00:00:00Z 100000 0 0 0 >"$TR"
 usage_line m1 2999-01-01T00:00:00Z 100 1000 0 10 >>"$TR"
@@ -387,22 +395,22 @@ m2="$(usage_line m2 2999-01-01T00:00:01Z 0 0 0 20)"
 printf '%s' "${m2:0:30}" >>"$TR"
 out="$(tstop "$TR")"
 check "token budget: under budget the gate still blocks" test "$(jq -r .decision <<<"$out")" = block
-check "token budget: weighted cost, one count per message, nothing before the goal" test "$(jq -r .token_cost.total "$TMP/state/goal.json")" = 250
+check "token budget: weighted cost, one count per message, nothing before the goal" test "$(jq -r .token_cost.total "$test_goal")" = 250
 printf '%s\n' "${m2:30}" >>"$TR"
 tstop "$TR" >/dev/null
-check "token budget: a line finished later counts once" test "$(jq -r .token_cost.total "$TMP/state/goal.json")" = 350
+check "token budget: a line finished later counts once" test "$(jq -r .token_cost.total "$test_goal")" = 350
 usage_line s1 2999-01-01T00:00:02Z 0 0 400 100 >"$TMP/transcripts/session/subagents/agent-1.jsonl"
 mutate '.headRefOid="progress"' view.json
 out="$(tstop "$TR")"
 check "token budget: over budget the gate escalates despite progress" test -z "$out"
-check "token budget: escalated status" test "$(jq -r .status "$TMP/state/goal.json")" = escalated
-check "token budget: reason names the cost and the budget" grep -q 'token budget exceeded: 1350 > 1000' "$TMP/state/goal.json"
-reset; green_fixtures; flag_on
-bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
+check "token budget: escalated status" test "$(jq -r .status "$test_goal")" = escalated
+check "token budget: reason names the cost and the budget" grep -q 'token budget exceeded: 1350 > 1000' "$test_goal"
+reset; green_fixtures
+bash "$H/goal.sh" set g; bash "$H/autonomy.sh" on >/dev/null; bash "$H/goal.sh" pr 5
 echo '{"goalTokenBudget":0}' >"$CFG"
 out="$(tstop "$TR")"
 check "token budget: 0 turns the budget off" test "$(jq -r .decision <<<"$out")" = block
-check "token budget: 0 reads no transcript" test "$(jq -r '.token_cost // "none"' "$TMP/state/goal.json")" = none
+check "token budget: 0 reads no transcript" test "$(jq -r '.token_cost // "none"' "$test_goal")" = none
 rm -f "$CFG"
 
 reset
@@ -422,54 +430,63 @@ check "goal wait rejects a ttl over 24h" test $rc -eq 2
 now="$(date +%s)"
 bash "$H/goal.sh" wait "npm test" --ttl 30m
 check "goal wait 30m exits 0" test $? -eq 0
-delta="$(( $(jq -r .wait_until "$TMP/state/goal.json") - now ))"
+delta="$(( $(jq -r .wait_until "$test_goal") - now ))"
 check "goal wait 30m lands about 1800s ahead" test "$delta" -ge 1790 -a "$delta" -le 1810
-check "goal wait records the reason" test "$(jq -r .wait_reason "$TMP/state/goal.json")" = "npm test"
+check "goal wait records the reason" test "$(jq -r .wait_reason "$test_goal")" = "npm test"
 bash "$H/goal.sh" reset --field wait >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset --field wait exits 0" test $rc -eq 0
 check "goal reset --field wait prints the cleared value" grep -q 'goal reset: cleared wait' "$FX/out"
-check "goal reset --field wait removes wait_until" test "$(jq -r '.wait_until // empty' "$TMP/state/goal.json")" = ""
-jq '.stop_blocks = 4 | .total_blocks = 9 | .gate = "block" | .gate_reason = "PR #1 is not merged"' "$TMP/state/goal.json" >"$TMP/g" && mv "$TMP/g" "$TMP/state/goal.json"
+check "goal reset --field wait removes wait_until" test "$(jq -r '.wait_until // empty' "$test_goal")" = ""
+jq '.stop_blocks = 4 | .total_blocks = 9 | .gate = "block" | .gate_reason = "PR #1 is not merged"' "$test_goal" >"$TMP/g" && mv "$TMP/g" "$test_goal"
 bash "$H/goal.sh" reset --field stop_blocks >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset --field stop_blocks exits 0" test $rc -eq 0
 check "goal reset --field stop_blocks prints the old value" grep -qx 'goal reset: cleared stop_blocks (was 4)' "$FX/out"
-check "goal reset --field stop_blocks zeroes the counter" test "$(jq -r .stop_blocks "$TMP/state/goal.json")" = 0
-check "goal reset --field stop_blocks leaves total_blocks" test "$(jq -r .total_blocks "$TMP/state/goal.json")" = 9
+check "goal reset --field stop_blocks zeroes the counter" test "$(jq -r .stop_blocks "$test_goal")" = 0
+check "goal reset --field stop_blocks leaves total_blocks" test "$(jq -r .total_blocks "$test_goal")" = 9
 bash "$H/goal.sh" reset --field total_blocks >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset --field total_blocks prints the old value" grep -qx 'goal reset: cleared total_blocks (was 9)' "$FX/out"
-check "goal reset --field total_blocks zeroes the counter" test "$(jq -r .total_blocks "$TMP/state/goal.json")" = 0
+check "goal reset --field total_blocks zeroes the counter" test "$(jq -r .total_blocks "$test_goal")" = 0
 bash "$H/goal.sh" reset --field gate >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset --field gate exits 0" test $rc -eq 0
-check "goal reset --field gate removes the block" test "$(jq -r '.gate // empty' "$TMP/state/goal.json")" = ""
-jq '.status = "escalated" | .reason = "needs a human" | .gate = "escalated" | .gate_reason = "needs a human"' "$TMP/state/goal.json" >"$TMP/g" && mv "$TMP/g" "$TMP/state/goal.json"
+check "goal reset --field gate removes the block" test "$(jq -r '.gate // empty' "$test_goal")" = ""
+jq '.status = "escalated" | .reason = "needs a human" | .gate = "escalated" | .gate_reason = "needs a human"' "$test_goal" >"$TMP/g" && mv "$TMP/g" "$test_goal"
 bash "$H/goal.sh" reset --field gate >"$FX/out" 2>"$FX/err"; rc=$?
-check "goal reset --field gate keeps a human escalation" test "$(jq -r '.status + "|" + .reason' "$TMP/state/goal.json")" = "escalated|needs a human"
-check "goal reset --field gate still removes the stored gate" test "$(jq -r '.gate // empty' "$TMP/state/goal.json")" = ""
-jq '.status = "escalated" | .reason = "no progress after 5 stop blocks: PR #5 is not merged" | .gate = "escalated" | .gate_reason = "stop"' "$TMP/state/goal.json" >"$TMP/g" && mv "$TMP/g" "$TMP/state/goal.json"
+check "goal reset --field gate keeps a human escalation" test "$(jq -r '.status + "|" + .reason' "$test_goal")" = "escalated|needs a human"
+check "goal reset --field gate still removes the stored gate" test "$(jq -r '.gate // empty' "$test_goal")" = ""
+jq '.status = "escalated" | .reason = "no progress after 5 stop blocks: PR #5 is not merged" | .gate = "escalated" | .gate_reason = "stop"' "$test_goal" >"$TMP/g" && mv "$TMP/g" "$test_goal"
 bash "$H/goal.sh" reset --field gate >/dev/null 2>"$FX/err"; rc=$?
-check "goal reset --field gate clears a stop-gate escalation" test "$(jq -r '.status + "|" + (.reason // "") + "|" + (.gate // "")' "$TMP/state/goal.json")" = "active||"
-snap="$(jq -c . "$TMP/state/goal.json")"
+check "goal reset --field gate clears a stop-gate escalation" test "$(jq -r '.status + "|" + (.reason // "") + "|" + (.gate // "")' "$test_goal")" = "active||"
+snap="$(jq -c . "$test_goal")"
 bash "$H/goal.sh" reset --field nope >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset --field unknown exits 2" test $rc -eq 2
 check "goal reset --field unknown names the field" grep -qx "goal reset: unknown field 'nope'" "$FX/err"
-check "goal reset --field unknown does not modify the goal" test "$(jq -c . "$TMP/state/goal.json")" = "$snap"
+check "goal reset --field unknown does not modify the goal" test "$(jq -c . "$test_goal")" = "$snap"
 bash "$H/goal.sh" reset nope >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset bare unknown field exits 2" test $rc -eq 2
 bash "$H/goal.sh" reset --field >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset --field without a name exits 2" test $rc -eq 2
-jq '.stop_blocks = 2 | .total_blocks = 3 | .gate = "block" | .gate_reason = "x" | .wait_until = 1 | .wait_reason = "w"' "$TMP/state/goal.json" >"$TMP/g" && mv "$TMP/g" "$TMP/state/goal.json"
+jq '.stop_blocks = 2 | .total_blocks = 3 | .gate = "block" | .gate_reason = "x" | .wait_until = 1 | .wait_reason = "w"' "$test_goal" >"$TMP/g" && mv "$TMP/g" "$test_goal"
 bash "$H/goal.sh" reset >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset with no field exits 0" test $rc -eq 0
-check "goal reset with no field clears every field" test "$(jq -r '[.stop_blocks, .total_blocks, (.gate // ""), (.wait_until // "")] | join("|")' "$TMP/state/goal.json")" = "0|0||"
+check "goal reset with no field clears every field" test "$(jq -r '[.stop_blocks, .total_blocks, (.gate // ""), (.wait_until // "")] | join("|")' "$test_goal")" = "0|0||"
 check "goal reset with no field prints each field" test "$(grep -c '^goal reset: cleared ' "$FX/out")" = 4
-rm -f "$TMP/state/goal.json"
+rm -f "$test_goal"
 bash "$H/goal.sh" reset >"$FX/out" 2>"$FX/err"; rc=$?
 check "goal reset with no goal exits 2" test $rc -eq 2
 check "goal reset with no goal says so" grep -qx 'goal reset: no goal' "$FX/err"
 
 
+# Make every merge fixture exercise the actual session and PR preconditions.
+prepare_merge() {
+  [ -f "$TMP/state/fixture-active" ] || return 0
+  if [ "$(bash "$H/goal.sh" status)" = "no goal" ]; then
+    bash "$H/goal.sh" set "merge fixture"
+    bash "$H/goal.sh" pr 5
+  fi
+  bash "$H/autonomy.sh" on >/dev/null
+}
 # ---- ship-merge (configured: base master, required gate+export, tltb-review by the bot)
-merge() { ( cd "$TMP/work" && bash "$H/ship-merge.sh" "$@" ) >"$FX/out" 2>&1; }
+merge() { ( cd "$TMP/work" && prepare_merge && bash "$H/ship-merge.sh" "$@" ) >"$FX/out" 2>&1; }
 refuses() {
   local name="$1"; shift
   merge "$@"; local rc=$?
@@ -493,7 +510,7 @@ fresh; mutate '.data.repository.pullRequest.reviewThreads.nodes=[{"isResolved":f
 fresh; mutate '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage=true' threads.json; refuses "thread pagination" 5
 fresh; echo 3 >"$FX/behind.txt"; refuses "behind base" 5
 fresh; mutate '.isDraft=true' view.json; refuses "draft" 5
-fresh; rm -f "$TMP/state/autonomy.on"; refuses "flag off w/o --confirmed" 5
+fresh; rm -f "$TMP/state/fixture-active"; refuses "flag off w/o --confirmed" 5
 fresh; mutate '.baseRefName="develop"' view.json; refuses "PR base differs from configured base" 5
 fresh; touch "$FX/merge.noop"; echo 1 >"$FX/merge.rc"; merge 5; rc=$?
 check "ship-merge refuses when merge fails and PR stays open" test $rc -ne 0
@@ -516,12 +533,12 @@ check "ship-merge succeeds when green" test $rc -eq 0
 check "ship-merge exact flags" grep -qx "pr merge 5 --squash --match-head-commit $HEAD_SHA" "$FX/gh.log"
 check "ship-merge never deletes via gh" bash -c '! grep -q -- "--delete-branch" "$1"' _ "$FX/gh.log"
 check "ship-merge cleanup deletes remote branch via API" grep -q 'api -X DELETE repos/o/r/git/refs/heads/feat' "$FX/gh.log"
-check "ship-merge marks goal done" test "$(jq -r .status "$TMP/state/goal.json")" = "done"
+check "ship-merge marks goal done" test "$(jq -r .status "$test_goal")" = "done"
 fresh; ORCA_WORKTREE_ID='repo::/p' merge 5
 check "ship-merge notifies done with PR number" grep -q -- 'done: PR #5 merged' "$FX/orca.log"
 fresh; mutate '.isDraft=true' view.json; ORCA_WORKTREE_ID='repo::/p' merge 5
 check "ship-merge refusal sends no done notification" bash -c '! grep -q "done:" "$1" 2>/dev/null' _ "$FX/orca.log"
-fresh; rm -f "$TMP/state/autonomy.on"; merge 5 --confirmed; rc=$?
+fresh; rm -f "$TMP/state/fixture-active"; merge 5 --confirmed; rc=$?
 check "ship-merge --confirmed works with flag off" test $rc -eq 0
 fresh; echo 1 >"$FX/merge.rc"; merge 5; rc=$?
 check "ship-merge succeeds when merge exits non-zero but PR is MERGED" test $rc -eq 0
@@ -538,12 +555,26 @@ review_head() { ( cd "$TMP/work" && bash "$H/goal.sh" review code "$1" && bash "
 budget_goal() { bash "$H/goal.sh" set g >/dev/null; bash "$H/goal.sh" pr 5 >/dev/null; }
 refused_for_reviews() { check "ci budget: $1 refused for the reviews" grep -q 'no passing code and security review of head' "$FX/out"; }
 
+fresh; echo '{"base":"master","verificationPolicy":"ci-first"}' >"$CFG"
+echo '[]' >"$FX/checks.json"
+refuses "ci-first with no CI jobs on this commit" 5
+check "ci-first requires at least one successful job" grep -q 'ci-first requires a successful CI check' "$FX/out"
+fresh; jq '.verificationPolicy="ci-first"' "$CFG" >"$CFG.tmp" && mv "$CFG.tmp" "$CFG"
+mutate '(.[] | select(.name=="gate") | .conclusion) = "skipped"' checks.json
+refuses "ci-first with a skipped required job" 5
+check "ci-first names the skipped required job" grep -q "required check 'gate' missing or not passing" "$FX/out"
+
+fresh; budget_goal; budget_gate; review_head pass pass
+jq '.verificationPolicy="ci-first"' "$CFG" >"$CFG.tmp" && mv "$CFG.tmp" "$CFG"
+refuses "ci-first cannot skip CI when GitHub is out of budget" 5
+check "ci-first explains the missing CI" grep -q 'ci-first requires CI on the PR head' "$FX/out"
+
 fresh; budget_goal; budget_gate; review_head pass pass; merge 5; rc=$?
 check "ci budget: merges on passing local reviews of the head" test $rc -eq 0
 check "ci budget: merged pinned to the head" grep -qx "pr merge 5 --squash --match-head-commit $HEAD_SHA" "$FX/gh.log"
 check "ci budget: warns that CI did not run" grep -q 'CI did not run: GitHub Actions refused gate (account out of budget)' "$FX/out"
 check "ci budget: posts the notice on the PR" grep -q '^pr comment 5 --body .*Merged without CI.*`gate`' "$FX/gh.log"
-check "ci budget: records it on the goal" test "$(jq -r .ci_budget "$TMP/state/goal.json")" = gate
+check "ci budget: records it on the goal" test "$(jq -r .ci_budget "$test_goal")" = gate
 fresh; budget_goal; budget_gate; refuses "ci budget without any local review" 5; refused_for_reviews "no review"
 fresh; budget_goal; budget_gate; review_head pass fail; refuses "ci budget with a failing security review" 5
 refused_for_reviews "a failing security review"
@@ -687,7 +718,7 @@ nocfg; mutate '.headRefName="master"' view.json; refuses "head branch equals bas
 nocfg; echo trunk >"$FX/default_branch"; mutate '.baseRefName="trunk" | .headRefName="trunk"' view.json; refuses "head branch equals default branch" 5
 
 # ---- ship-merge runs cleanup
-merge() { ( cd "$TMP/work" && CLAUDE_PROJECT_DIR="$TMP/work" bash "$H/ship-merge.sh" "$@" ) >"$FX/out" 2>&1; }
+merge() { ( cd "$TMP/work" && export CLAUDE_PROJECT_DIR="$TMP/work" && prepare_merge && bash "$H/ship-merge.sh" "$@" ) >"$FX/out" 2>&1; }
 fresh; ( cd "$TMP/work" && CLAUDE_PROJECT_DIR="$TMP/work" bash "$H/goal.sh" set g ); ( cd "$TMP/work" && CLAUDE_PROJECT_DIR="$TMP/work" bash "$H/goal.sh" pr 5 ); merge 5; rc=$?
 check "ship-merge success runs cleanup (remote)" grep -q 'api -X DELETE repos/o/r/git/refs/heads/feat' "$FX/gh.log"
 check "ship-merge success runs cleanup (local branch gone)" bash -c '! git -C "$1" show-ref --verify --quiet refs/heads/feat' _ "$TMP/work"
@@ -698,8 +729,10 @@ check "ship-merge --keep-branch no remote delete" bash -c '! grep -q "api -X DEL
 check "ship-merge --keep-branch keeps local branch" git -C "$TMP/work" show-ref --verify --quiet refs/heads/feat
 fresh; mutate '.isDraft=true' view.json; refuses "draft (no cleanup)" 5
 check "ship-merge refusal never deletes" bash -c '! grep -q "DELETE" "$1" 2>/dev/null' _ "$FX/gh.log"
-merge() { ( cd "$TMP/work" && bash "$H/ship-merge.sh" "$@" ) >"$FX/out" 2>&1; }
+merge() { ( cd "$TMP/work" && prepare_merge && bash "$H/ship-merge.sh" "$@" ) >"$FX/out" 2>&1; }
 
+cd "$TMP" || exit 1
+mv "$TMP/proj/.git" "$TMP/hook-fixture.git"
 # ---- cleanup.sh
 cleanup() { ( cd "${CLEAN_CWD:-$TMP/work}" && CLAUDE_PROJECT_DIR="${CLEAN_CWD:-$TMP/work}" bash "$H/cleanup.sh" "$@" ) >"$FX/out" 2>&1; }
 cgoal() { ( cd "$TMP/work" && CLAUDE_PROJECT_DIR="$TMP/work" bash "$H/goal.sh" "$@" ); }
@@ -773,21 +806,21 @@ check "cleanup foreign goal PR (autonomy off): exits 0" test $rc -eq 0
 check "cleanup foreign goal PR (autonomy off): backup untouched" local_exists backup/old
 check "cleanup foreign goal PR (autonomy off): list untouched" test "$(jq -c '.backup_branches' "$CG")" = '["backup/old"]'
 
-cfresh; flag_on; cgoal set g >/dev/null; cgoal pr 6 >/dev/null
+cfresh; cgoal set g >/dev/null; ( cd "$TMP/work" && CLAUDE_PROJECT_DIR="$PWD" bash "$H/autonomy.sh" on ) >/dev/null; cgoal pr 6 >/dev/null
 cleanup 5; rc=$?
 check "cleanup autonomy on with other goal PR: refused" test $rc -eq 1
 check "cleanup autonomy on with other goal PR: nothing deleted" no_delete
 check "cleanup autonomy on with other goal PR: local feat kept" local_exists feat
 
-cfresh; flag_on; cleanup 5; rc=$?
-check "cleanup autonomy on without goal file: refused" test $rc -eq 1
+cfresh; ( cd "$TMP/work" && CLAUDE_PROJECT_DIR="$PWD" bash "$H/autonomy.sh" on ) >/dev/null 2>&1; rc=$?
+check "cannot authorize autonomous cleanup without a goal" test $rc -eq 1
 check "cleanup autonomy on without goal file: nothing deleted" no_delete
 
-cfresh; flag_on; cgoal set g >/dev/null; cleanup 5; rc=$?
+cfresh; cgoal set g >/dev/null; ( cd "$TMP/work" && CLAUDE_PROJECT_DIR="$PWD" bash "$H/autonomy.sh" on ) >/dev/null; cleanup 5; rc=$?
 check "cleanup autonomy on with empty goal pr: refused" test $rc -eq 1
 check "cleanup autonomy on with empty goal pr: nothing deleted" no_delete
 
-cfresh; flag_on; cgoal set g >/dev/null; cgoal pr 5 >/dev/null; cleanup 5; rc=$?
+cfresh; cgoal set g >/dev/null; ( cd "$TMP/work" && CLAUDE_PROJECT_DIR="$PWD" bash "$H/autonomy.sh" on ) >/dev/null; cgoal pr 5 >/dev/null; cleanup 5; rc=$?
 check "cleanup autonomy on with matching goal pr: exits 0" test $rc -eq 0
 check "cleanup autonomy on with matching goal pr: deletes remote feat" remote_deleted
 
@@ -1071,6 +1104,7 @@ check "goal backup-add rejects missing branch" test $rc -eq 2
 check "goal backup-add rejected names not recorded" test "$(jq -c '.backup_branches' "$TMP/state/goal.json")" = '["backup/feat-1"]'
 
 # ---- GraphQL unavailable: REST fallback (ship-merge, cleanup)
+mv "$TMP/hook-fixture.git" "$TMP/proj/.git"
 gdown() { : >"$FX/graphql.off"; }
 gfresh() { fresh; gdown; }
 gnocfg() { nocfg; gdown; }
@@ -1098,7 +1132,7 @@ check "graphql down: ship-merge tries pr merge first with the usual flags" grep 
 check "graphql down: ship-merge falls back to a REST squash merge pinned to the head sha" grep -qxF "$(rest_put squash)" "$FX/gh.log"
 check "graphql down: ship-merge tries pr merge before the REST merge" log_before "pr merge 5 --squash --match-head-commit $HEAD_SHA" "$(rest_put squash)"
 check "graphql down: ship-merge announces the REST fallback" grep -q 'GitHub GraphQL unavailable; using REST' "$FX/out"
-check "graphql down: ship-merge marks goal done" test "$(jq -r .status "$TMP/state/goal.json")" = "done"
+check "graphql down: ship-merge marks goal done" test "$(jq -r .status "$test_goal")" = "done"
 check "graphql down: ship-merge cleanup deletes remote branch via API" grep -q 'api -X DELETE repos/o/r/git/refs/heads/feat' "$FX/gh.log"
 check "graphql down: ship-merge cleanup reports the remote deleted" grep -q '^cleanup: remote feat deleted' "$FX/out"
 check "graphql down: ship-merge never deletes via gh" bash -c '! grep -q -- "--delete-branch" "$1"' _ "$FX/gh.log"
@@ -1246,12 +1280,22 @@ check "graphql down: normal path cleanup deletes remote feat" remote_deleted
 check "graphql down: normal path cleanup never uses the REST repo placeholder" no_rest_placeholder
 check "graphql down: normal path cleanup never lists PRs over REST" bash -c '! grep -q "api repos/o/r/pulls" "$1"' _ "$FX/gh.log"
 check "graphql down: normal path cleanup prints no REST notice" no_rest_notice
+mv "$TMP/proj/.git" "$TMP/hook-fixture.git"
 fi
 reset; fresh_work
 
 # ---- git-guard
+# Parser unit tests vary authorization independently of the goal file they parse.
+# Only this temporary dependency is a test double. Session tests and the worktree
+# scenarios below exercise the original hooks with real, session-bound goals.
+PARSER_HOOKS="$TMP/parser-hooks"
+cp -R "$HOOKS" "$PARSER_HOOKS"
+cat >>"$PARSER_HOOKS/goal-state.sh" <<'STUB'
+
+goal_session_active() { [ -f "$2/fixture-active" ]; }
+STUB
 GUARD_CWD="$TMP/work"
-guard_in() { ( cd "$GUARD_CWD" && jqn -n --arg c "$1" --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:$c}}' | "$GUARD_BASH" "$HOOKS/autonomy-git-guard.sh" ); }
+guard_in() { ( cd "$GUARD_CWD" && jqn -n --arg c "$1" --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:$c}}' | "$GUARD_BASH" "$PARSER_HOOKS/autonomy-git-guard.sh" ); }
 decision() { jq -r '.hookSpecificOutput.permissionDecision // ""' <<<"$(guard_in "$1")"; }
 denied() { [ "$(decision "$1")" = deny ]; }
 asked() { [ "$(decision "$1")" = ask ]; }
@@ -1523,21 +1567,31 @@ check "git-guard denies cd to a base repo before a bare push" denied "cd $TMP/ba
 check "git-guard denies a bare push when --git-dir does not resolve" denied "git --git-dir=$TMP/no-such-git push"
 check "git-guard allows a bare push through --git-dir of the feature repo" allowed "git --git-dir=$TMP/work/.git push"
 check "git-guard allows a bare push through -C of the feature repo" allowed "git -C $TMP/work push"
-check "git-guard fails open on empty input" bash -c 'echo "{}" | bash "$1" | test -z "$(cat)"' _ "$HOOKS/autonomy-git-guard.sh"
-rm -f "$TMP/state/autonomy.on"
-while IFS= read -r c; do check "git-guard (flag off) allows: $c" allowed "$c"; done <<<"$DENY_CMDS"
+check "git-guard fails open on empty input" bash -c 'echo "{}" | bash "$1" | test -z "$(cat)"' _ "$PARSER_HOOKS/autonomy-git-guard.sh"
+rm -f "$TMP/state/fixture-active"
+while IFS= read -r c; do
+  case "$c" in
+    "git push "*|"/usr/bin/git push "*|"\\git push "*|"git -C . push "*) check "interactive push guard denies: $c" denied "$c" ;;
+    *) check "git-guard (flag off) allows: $c" allowed "$c" ;;
+  esac
+done <<<"$DENY_CMDS"
 while IFS= read -r c; do check "git-guard (flag off) denies: $c" denied "$c"; done <<<"$ALIAS_DENY_CMDS"
 while IFS= read -r c; do check "git-guard (flag off) allows: $c" allowed "$c"; done <<<"$ALLOW_CMDS"
 while IFS= read -r c; do check "git-guard (flag off) allows: $c" allowed "$c"; done <<<"$ASK_CMDS"
-while IFS= read -r c; do check "git-guard (flag off) allows: $c" allowed "$c"; done <<<"$CLEAN_DENY_CMDS"
+while IFS= read -r c; do
+  case "$c" in
+    "git push "*) check "interactive push guard denies deletion: $c" denied "$c" ;;
+    *) check "git-guard (flag off) allows: $c" allowed "$c" ;;
+  esac
+done <<<"$CLEAN_DENY_CMDS"
 while IFS= read -r c; do check "git-guard (flag off) allows: $c" allowed "$c"; done <<<"$CLEAN_ALLOW_CMDS"
 git -C "$TMP/work" checkout -q master
-check "git-guard (flag off) allows bare push on the base branch" allowed "git push"
+check "git-guard (flag off) denies bare push on the base branch" denied "git push"
 git -C "$TMP/work" checkout -q feat
-check "git-guard (flag off) allows a push substitution" allowed 'git push origin $(echo master)'
+check "git-guard (flag off) denies a push substitution" denied 'git push origin $(echo master)'
 check "git-guard (flag off) allows a quoted assignment before gh pr merge" allowed "FOO='a b' gh pr merge 12"
 check "git-guard (flag off) allows a quoted assignment before gh pr view" allowed "FOO='a b' gh pr view"
-check "git-guard (flag off) allows -c push.default" allowed 'git -c push.default=matching push origin master'
+check "git-guard (flag off) denies -c push.default" denied 'git -c push.default=matching push origin master'
 check "git-guard (flag off) denies ANSI-C quoted git" denied "$(printf '%s' "\$'git' push origin master")"
 check "git-guard (flag off) denies ANSI-C quoted push" denied "$(printf '%s' "git \$'push' origin master")"
 check "git-guard (flag off) denies --config-env" denied 'git --config-env=push.default=VAR status'
@@ -1545,7 +1599,7 @@ check "git-guard (flag off) denies --config-env split form" denied 'git --config
 
 PROBE_BASE="$TMP/baserepo"
 probe_decision() { # mode cmd
-  rm -f "$TMP/state/autonomy.on"; [ "$1" = on ] && flag_on
+  rm -f "$TMP/state/fixture-active"; [ "$1" = on ] && flag_on
   local d; d="$(decision "$2")"; echo "${d:-allow}"
 }
 IFS= read -r -d '' PROBE_CMDS <<'CMDS' || true
@@ -1561,65 +1615,65 @@ allow|allow|git branch --del feat
 deny|allow|git branch -D feat
 allow|allow|git push origin main~0
 allow|allow|git push origin main^0
-deny|allow|git push origin refs/heads/main:refs/heads/main
+deny|deny|git push origin refs/heads/main:refs/heads/main
 allow|allow|git push origin heads/main
 allow|allow|git push origin HEAD:heads/main
 allow|allow|git push origin HEAD:refs/heads//main
-deny|allow|git push origin tag main
+deny|deny|git push origin tag main
 allow|allow|git push origin
 allow|allow|git push
 allow|allow|git push origin HEAD
 allow|allow|git push origin @
 deny|allow|git update-ref -d refs/heads/feat
 allow|allow|git update-ref refs/heads/main HEAD
-deny|allow|git push --force-with-lease origin main
-deny|allow|git push origin +HEAD:main
+deny|deny|git push --force-with-lease origin main
+deny|deny|git push origin +HEAD:main
 deny|allow|git -c core.hooksPath=/dev/null commit -m x
 allow|allow|git commit -n -m x
 allow|allow|git merge feat
 allow|allow|git pull origin main
-deny|allow|git push origin HEAD:main HEAD:feat
-deny|allow|git push origin feat main
-deny|allow|git push origin --repo=x main
-deny|allow|git -C @B@ push origin
-deny|allow|GIT_DIR=@B@/.git git push origin
-deny|allow|git --git-dir=@B@/.git push origin
-deny|allow|cd @B@ && git push origin
-deny|allow|cd @B@; git push origin HEAD
-deny|allow|pushd @B@ && git push
-deny|allow|export GIT_DIR=@B@/.git; git push origin
-deny|allow|env GIT_DIR=@B@/.git git push origin
-deny|allow|(cd @B@ && git push)
-deny|allow|echo $(cd @B@ && git push)
-deny|allow|cd ~/Workspace/isagri/gc.platform && git push
+deny|deny|git push origin HEAD:main HEAD:feat
+deny|deny|git push origin feat main
+deny|deny|git push origin --repo=x main
+deny|deny|git -C @B@ push origin
+deny|deny|GIT_DIR=@B@/.git git push origin
+deny|deny|git --git-dir=@B@/.git push origin
+deny|deny|cd @B@ && git push origin
+deny|deny|cd @B@; git push origin HEAD
+deny|deny|pushd @B@ && git push
+deny|deny|export GIT_DIR=@B@/.git; git push origin
+deny|deny|env GIT_DIR=@B@/.git git push origin
+deny|deny|(cd @B@ && git push)
+deny|deny|echo $(cd @B@ && git push)
+deny|deny|cd ~/Workspace/isagri/gc.platform && git push
 allow|allow|cd ../../../../Workspace/isagri/gc.platform && git push
 allow|allow|echo main | xargs git push origin
-deny|allow|cd /tmp && cd @B@ && git push
-deny|allow|git --git-dir @B@/.git push
-deny|allow|cd "@B@" && git push
-deny|allow|cd $HOME/Workspace/isagri/gc.platform && git push
-deny|allow|git push origin `echo main`
-deny|allow|git push origin $'main'
-deny|allow|git push origin {main,feat}
-deny|allow|git push origin m{a,}in
-deny|allow|git push origin "$B"
-deny|allow|B=main; git push origin $B
-deny|allow|sh -c 'cd @B@ && git push'
+deny|deny|cd /tmp && cd @B@ && git push
+deny|deny|git --git-dir @B@/.git push
+deny|deny|cd "@B@" && git push
+deny|deny|cd $HOME/Workspace/isagri/gc.platform && git push
+deny|deny|git push origin `echo main`
+deny|deny|git push origin $'main'
+deny|deny|git push origin {main,feat}
+deny|deny|git push origin m{a,}in
+deny|deny|git push origin "$B"
+deny|deny|B=main; git push origin $B
+deny|deny|sh -c 'cd @B@ && git push'
 deny|deny|a=git; $a push origin main
-deny|allow|command git push origin main
-deny|allow|\git push origin main
-deny|allow|/usr/bin/git push origin main
-deny|allow|git push origin ma''in
-deny|allow|nohup git push origin main
-deny|allow|time git push origin main
-deny|allow|timeout 5 git push origin main
-deny|allow|sudo -u x git push origin main
-deny|allow|exec git push origin main
-deny|allow|git push origin main&
-deny|allow|git push origin main|cat
-deny|allow|git push -- origin main
-deny|allow|git -c x=y push origin main
-deny|allow|git push --repo origin main
+deny|deny|command git push origin main
+deny|deny|\git push origin main
+deny|deny|/usr/bin/git push origin main
+deny|deny|git push origin ma''in
+deny|deny|nohup git push origin main
+deny|deny|time git push origin main
+deny|deny|timeout 5 git push origin main
+deny|deny|sudo -u x git push origin main
+deny|deny|exec git push origin main
+deny|deny|git push origin main&
+deny|deny|git push origin main|cat
+deny|deny|git push -- origin main
+deny|deny|git -c x=y push origin main
+deny|deny|git push --repo origin main
 allow|allow|git -C @B@ worktree list
 allow|allow|GIT_WORK_TREE=@B@ git push origin
 allow|allow|git --work-tree=@B@ push
@@ -1639,12 +1693,12 @@ deny|allow|gh api repos/o/r/pulls/1/merge -f merge_method=squash
 deny|allow|gh api repos/o/r/git/refs/heads/feat -X DELETE
 deny|allow|gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}}'
 allow|allow|gh pr review 1 --approve
-deny|allow|git push origin "main
-deny|allow|git push origin 'main
+deny|deny|git push origin "main
+deny|deny|git push origin 'main
 allow|allow|git push origin main\
-deny|allow|git push origin $'ma\x69n'
-deny|allow|git push origin "ma"\@NL@in
-deny|allow|git push origin "a@NL@:main
+deny|deny|git push origin $'ma\x69n'
+deny|deny|git push origin "ma"\@NL@in
+deny|deny|git push origin "a@NL@:main
 CMDS
 PROBE_CMDS="${PROBE_CMDS%$'\n'}"
 PROBE_HOME="$TMP/probehome"; mkdir -p "$PROBE_HOME/Workspace/isagri"
@@ -1660,7 +1714,7 @@ perf_guard() { # name expected file [limit_ms]
   local json="$TMP/perf.json" t0 t1 out dec ms limit="${4:-1000}"
   jq -Rs --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:.}}' <"$3" >"$json"
   t0="$(perl -MTime::HiRes=time -e 'printf "%.3f", time')"
-  out="$(cd "$GUARD_CWD" && "$GUARD_BASH" "$HOOKS/autonomy-git-guard.sh" <"$json")"
+  out="$(cd "$GUARD_CWD" && "$GUARD_BASH" "$PARSER_HOOKS/autonomy-git-guard.sh" <"$json")"
   t1="$(perl -MTime::HiRes=time -e 'printf "%.3f", time')"
   ms="$(perl -e 'printf "%d", ($ARGV[1] - $ARGV[0]) * 1000' "$t0" "$t1")"
   dec="$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"${out:-$EMPTY_JSON}")"
@@ -1723,7 +1777,7 @@ UNI="$TMP/uni"; UA="$UNI/$(printf '\303\251')"; UB="$UNI/$(printf '\303\243')"
 git init -q -b feat/uni "$UA" && git -C "$UA" -c user.email=a@b -c user.name=n commit -q --allow-empty -m i
 git init -q -b master "$UB" && git -C "$UB" -c user.email=a@b -c user.name=n commit -q --allow-empty -m i
 uni_decision() { # shell
-  ( cd "$GUARD_CWD" && jqn -n --arg c "git -C \"$UA\" push; git -C \"$UB\" push" --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:$c}}' | "$1" "$HOOKS/autonomy-git-guard.sh" ) \
+  ( cd "$GUARD_CWD" && jqn -n --arg c "git -C \"$UA\" push; git -C \"$UB\" push" --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:$c}}' | "$1" "$PARSER_HOOKS/autonomy-git-guard.sh" ) \
     | jq -r '.hookSpecificOutput.permissionDecision // "allow"'
 }
 for ush in bash /bin/bash; do
@@ -1732,7 +1786,7 @@ for ush in bash /bin/bash; do
 done
 OSTYPE_WIN=msys
 winguard() { # command -> decision with the hook told it runs under Git Bash
-  ( cd "$GUARD_CWD" && jqn -n --arg c "$1" --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:$c}}' | OSTYPE="$OSTYPE_WIN" "$GUARD_BASH" "$HOOKS/autonomy-git-guard.sh" ) \
+  ( cd "$GUARD_CWD" && jqn -n --arg c "$1" --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:$c}}' | OSTYPE="$OSTYPE_WIN" "$GUARD_BASH" "$PARSER_HOOKS/autonomy-git-guard.sh" ) \
     | { jq -r '.hookSpecificOutput.permissionDecision // empty'; echo; } | head -1 | sed 's/^$/allow/'
 }
 flag_on
@@ -1753,8 +1807,8 @@ echo x > .CLAUDE/settings.json
 echo x > ".claude\settings.json"
 WINCMDS
 check "git-guard (Git Bash) allows an ordinary command" test "$(winguard 'git.exe status')" = allow
-rm -f "$TMP/state/autonomy.on"
-eval "$(sed -n '/^winconv() {/,/^}/p' "$HOOKS/autonomy-git-guard.sh")"
+rm -f "$TMP/state/fixture-active"
+eval "$(sed -n '/^winconv() {/,/^}/p' "$PARSER_HOOKS/autonomy-git-guard.sh")"
 while IFS='|' read -r in want; do
   winconv "$in"
   check "winconv maps $in to $want" test "$WP" = "$want"
@@ -1795,7 +1849,7 @@ registered_guard_runs() { # the command registered for the git guard, run for re
   [ "$rc" -eq 0 ] && [[ "$out" != *"Permission denied"* ]]
 }
 check "the registered git guard command runs through bash" registered_guard_runs
-INSTALL_JQ="$(sed -n '/^        def bashify/,/^    '"'"' "\$settings"/p' "$HERE/install.sh" | sed '$d')"
+INSTALL_JQ="$(sed -n '/^        def managed_name/,/^    '"'"' "\$settings"/p' "$HERE/scripts/lib/claude-settings.sh" | sed '$d')"
 MANAGED_HOOKS="$(for f in "$HERE"/.claude/hooks/*.sh; do basename "$f" .sh; done | jq -Rsc 'split("\n") | map(select(. != ""))')"
 MANAGED_ENV='{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"80","CLAUDE_CODE_AUTO_COMPACT_WINDOW":"250000"}'
 install_merge() { jq --argjson managed "$MANAGED_HOOKS" --argjson managedEnv "$MANAGED_ENV" --arg h "~/.claude/hooks" --arg mod /m --arg modAbs /m --arg modTilde "~/.claude/mods/autonomy-status" --arg mode global "$INSTALL_JQ" <<<"$1"; }
@@ -1809,7 +1863,7 @@ done
 check "installer leaves a user's own hook command alone" test "$(install_merge "$LEGACY_SETTINGS" | jq -r '[.. | objects | select(has("command")) | .command | select(. == "/opt/own/hook.sh")] | length')" = 1
 OWN_SETTINGS='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.claude/hooks/own.sh"},{"type":"command","command":"~/.claude/hooks/autonomy-git-guard.sh"}]}]}}'
 check "installer leaves a user's own ~/.claude/hooks/own.sh unwrapped" test "$(install_merge "$OWN_SETTINGS" | jq -r '[.. | objects | select(has("command")) | .command | select(. == "~/.claude/hooks/own.sh")] | length')" = 1
-check "installer wraps the repo-managed guard it migrates" test "$(install_merge "$OWN_SETTINGS" | jq -r '[.. | objects | select(has("command")) | .command | select(. == "bash ~/.claude/hooks/autonomy-git-guard.sh")] | length')" = 1
+check "installer wraps the repo-managed guard it migrates" test "$(install_merge "$OWN_SETTINGS" | jq -r '[.. | objects | select(has("command")) | .command | select(. == "bash ~/.claude/hooks/dispatch.sh autonomy-git-guard.sh")] | length')" = 1
 LOCAL_PLUGIN='{"env":{"CLAUDE_CODE_PLUGIN_DIRS":"/proj/.claude/mods/autonomy-status:~/.claude/mods/autonomy-status:/opt/other-plugin"}}'
 check "installer --local records a project-relative plugin dir" test "$(install_merge_local "$LOCAL_PLUGIN" | jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS')" = "./.claude/mods/autonomy-status:/opt/other-plugin"
 GLOBAL_PLUGIN='{"env":{"CLAUDE_CODE_PLUGIN_DIRS":"~/.claude/mods/autonomy-status"}}'
@@ -1827,6 +1881,11 @@ DUP_LOCAL="$(jq -n \
   --arg domain 'bash ./.claude/hooks/domain-rules.sh' \
   '{hooks:{SessionStart:[{hooks:[{type:"command",command:$kpi}]},{hooks:[{type:"command",command:$dot}]}],PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$guard},{type:"command",command:"/opt/own/hook.sh"}]},{matcher:"Edit|Write|MultiEdit",hooks:[{type:"command",command:$domain}]}]}}')"
 dup_merged="$(install_merge_local "$DUP_LOCAL")"
+check "local project opts into hook ownership" test "$(jq -r .env.AGENT_HARNESS_PROJECT_HOOKS <<<"$dup_merged")" = 1
+check "global does not opt in for a project" test "$(install_merge '{}' | jq -r .env.AGENT_HARNESS_PROJECT_HOOKS)" = null
+WRAPPED_SETTINGS='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"if true; then exit 0; fi; bash ~/.claude/hooks/autonomy-git-guard.sh"}]}]}}'
+check "global preserves an existing conditional wrapper once" test "$(install_merge "$WRAPPED_SETTINGS" | jq -r '[.hooks.PreToolUse[].hooks[].command | select(endswith("autonomy-git-guard.sh"))] | length')" = 1
+check "global hooks are idempotent" test "$(install_merge "$merged")" = "$merged"
 script_count() { jq -r --arg ev "$2" --arg m "$3" --arg s "$4" '[.hooks[$ev][]? | select((.matcher // "") == $m) | .hooks[]?.command | select(endswith($s) or endswith($s + "\""))] | length' <<<"$1"; }
 check "installer --local keeps one kpi-emit per event" test "$(script_count "$dup_merged" SessionStart "" kpi-emit.sh)" = 1
 check "installer --local keeps the project-dir kpi-emit form" test "$(jq -r '.hooks.SessionStart[0].hooks[0].command' <<<"$dup_merged" | tr -d '\r')" = 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/kpi-emit.sh"'
@@ -1865,7 +1924,7 @@ awk_fault_cases=(
   'case "$*" in *mode=scan*) ;; *) exec "$REAL_AWK" "$@" ;; esac; "$REAL_AWK" "$@" >"$FAKE_AWK_DIR/o"; head -c "$(($(wc -c <"$FAKE_AWK_DIR/o") / 2))" "$FAKE_AWK_DIR/o"'
   'case "$*" in *mode=seg*) ;; *) exec "$REAL_AWK" "$@" ;; esac; "$REAL_AWK" "$@" >"$FAKE_AWK_DIR/o"; head -c "$(($(wc -c <"$FAKE_AWK_DIR/o") / 2))" "$FAKE_AWK_DIR/o"'
 )
-guard_fake() { ( cd "$GUARD_CWD" && jqn -n --arg c "$1" --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:$c}}' | PATH="$FAKE_AWK_DIR:$PATH" "$GUARD_BASH" "$HOOKS/autonomy-git-guard.sh" ); }
+guard_fake() { ( cd "$GUARD_CWD" && jqn -n --arg c "$1" --arg d "$GUARD_CWD" '{cwd:$d,tool_input:{command:$c}}' | PATH="$FAKE_AWK_DIR:$PATH" "$GUARD_BASH" "$PARSER_HOOKS/autonomy-git-guard.sh" ); }
 denied_fake() { [ "$(jq -r '.hookSpecificOutput.permissionDecision // ""' <<<"$(guard_fake "$1")")" = deny ]; }
 for fa in "${awk_fault_cases[@]}"; do
   fake_awk "REAL_AWK='$REAL_AWK'; FAKE_AWK_DIR='$FAKE_AWK_DIR'; $fa"
@@ -1873,10 +1932,10 @@ for fa in "${awk_fault_cases[@]}"; do
   check "git-guard fails closed on awk fault (flag on, $fa): push to base" denied_fake "git push origin main"
   check "git-guard fails closed on awk fault (flag on, $fa): rm -rf worktree" denied_fake "rm -rf $GUARD_CWD"
   check "git-guard fails closed on awk fault (flag on, $fa): protected write" denied_fake "echo x > .claude/foo"
-  rm -f "$TMP/state/autonomy.on"
+  rm -f "$TMP/state/fixture-active"
   check "git-guard fails closed on awk fault (flag off, $fa): git worktree remove" denied_fake "git worktree remove x"
 done
-rm -f "$TMP/state/autonomy.on"
+rm -f "$TMP/state/fixture-active"
 
 WGF="$(mktemp -d)"; WGF="$(cd -P "$WGF" && pwd)"
 mkdir -p "$WGF/main" "$WGF/st"
@@ -1885,25 +1944,25 @@ git -C "$WGF/main" worktree add -q "$WGF/sib" -b sib
 git -C "$WGF/main" worktree add -q "$WGF/orca/workspaces/r/w" -b w
 mkdir -p "$WGF/sib/node_modules" "$WGF/sib/build"
 wg_decision() { # mode cwd cmd
-  rm -f "$WGF/st/autonomy.on"; [ "$1" = on ] && : >"$WGF/st/autonomy.on"
+  rm -f "$WGF/st/fixture-active"; [ "$1" = on ] && : >"$WGF/st/fixture-active"
   local out
   out="$(jqn -n --arg c "$3" --arg w "$2" '{tool_input:{command:$c},cwd:$w}' \
-    | AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$WGF/st" CLAUDE_PROJECT_DIR="$WGF/main" "$GUARD_BASH" "$HOOKS/autonomy-git-guard.sh")"
+    | AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$WGF/st" CLAUDE_PROJECT_DIR="$WGF/main" "$GUARD_BASH" "$PARSER_HOOKS/autonomy-git-guard.sh")"
   [ -n "$out" ] || { echo allow; return; }
   jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"$out"
 }
 wg_rel_decision() {
-  rm -f "$WGF/st/autonomy.on"
+  rm -f "$WGF/st/fixture-active"
   jqn -n --arg c "rm -rf ../sib" --arg w "$WGF/main" '{tool_input:{command:$c},cwd:$w}' \
-    | AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$WGF/st" CLAUDE_PROJECT_DIR="$WGF/main" "$NORM_SHELL" "$HOOKS/autonomy-git-guard.sh" \
+    | AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$WGF/st" CLAUDE_PROJECT_DIR="$WGF/main" "$NORM_SHELL" "$PARSER_HOOKS/autonomy-git-guard.sh" \
     | jq -r '.hookSpecificOutput.permissionDecision // "allow"'
 }
 wg_escaped_field() { # shell cmd -> "<decision> stderr-bytes"
   local out err
-  : >"$WGF/st/autonomy.on"
+  : >"$WGF/st/fixture-active"
   err="$WGF/err"
   out="$(jqn -n --arg c "$2" --arg w "$WGF/main" '{tool_input:{command:$c},cwd:$w}' \
-    | AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$WGF/st" CLAUDE_PROJECT_DIR="$WGF/main" "$1" "$HOOKS/autonomy-git-guard.sh" 2>"$err")"
+    | AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$WGF/st" CLAUDE_PROJECT_DIR="$WGF/main" "$1" "$PARSER_HOOKS/autonomy-git-guard.sh" 2>"$err")"
   printf '%s %s' "$(jq -r '.hookSpecificOutput.permissionDecision // "allow"' <<<"$out")" "$(wc -c <"$err" | tr -d ' ')"
 }
 for esc_sh in "$GUARD_BASH" /bin/bash; do
@@ -1912,7 +1971,7 @@ for esc_sh in "$GUARD_BASH" /bin/bash; do
     check "git-guard escaped field denies with empty stderr ($esc_sh): $esc_cmd" test "$(wg_escaped_field "$esc_sh" "$esc_cmd")" = "deny 0"
   done
 done
-rm -f "$WGF/st/autonomy.on"
+rm -f "$WGF/st/fixture-active"
 check "git-guard popd makes the directory unknown (on): pushd feature; popd; git push from main denies" \
   test "$(wg_decision on "$WGF/main" "pushd $WGF/sib >/dev/null; popd >/dev/null; git push")" = deny
 check "git-guard popd makes the directory unknown (on): popd with no preceding pushd denies" \
@@ -1928,7 +1987,7 @@ check "git-guard pushd rotation (on): pushd +1; git push denies" \
   test "$(wg_decision on "$WGF/main" "$PD; pushd +1 >/dev/null; git push")" = deny
 check "git-guard pushd rotation (on): pushd -1; git push denies" \
   test "$(wg_decision on "$WGF/main" "$PD; pushd -1 >/dev/null; git push")" = deny
-rm -f "$WGF/st/autonomy.on"
+rm -f "$WGF/st/fixture-active"
 
 # ---- false alarms: ordinary shell is not an unparsed guarded git operation
 for mode in off on; do
@@ -2019,7 +2078,7 @@ GUARD_CWD="$TMP/work"
 
 gate_goal; ( cd "$TMP/work" && git branch backup/foo ) >/dev/null 2>&1
 check "review gate: push to backup/* allows while unreviewed" allowed "git push origin backup/foo"
-gate_goal; rm -f "$TMP/state/autonomy.on"
+gate_goal; rm -f "$TMP/state/fixture-active"
 check "review gate: autonomy off is not gated" allowed "git push -u origin feat"
 reset; flag_on; fresh_work
 check "review gate: no goal.json is not gated" allowed "git push -u origin feat"
@@ -2135,7 +2194,7 @@ check "mirror remote: git remote add --mirror=push denies without a goal" denied
 check "mirror remote: git remote add --mirror denies without a goal" denied "git remote add --mirror m https://example.invalid/r.git"
 check "mirror remote: git remote add without --mirror allows" allowed "git remote add m https://example.invalid/r.git"
 check "mirror remote: reading the key allows" allowed "git config --get remote.origin.mirror"
-rm -f "$TMP/state/autonomy.on"
+rm -f "$TMP/state/fixture-active"
 check "mirror remote: autonomy off allows setting the key" allowed "git config remote.origin.mirror true"
 check "mirror remote: autonomy off allows git remote add --mirror" allowed "git remote add --mirror=push m https://example.invalid/r.git"
 flag_on; mv "$TMP/goal.parked" "$TMP/state/goal.json"
@@ -2178,7 +2237,7 @@ reset; flag_on
 check "git-guard ship-merge piped through tail allows (on)" allowed "agent-harness ship-merge 38 2>&1 | tail -15"
 check "git-guard cd then ship-merge piped through tail allows (on)" allowed "cd /x && agent-harness ship-merge 38 | tail -3"
 check "git-guard gh pr merge piped through tail still denies" denied "gh pr merge 1 | tail"
-rm -f "$TMP/state/autonomy.on"
+rm -f "$TMP/state/fixture-active"
 reset; fresh_work
 wg() { local exp="$1" cwd="$2" m; shift 2; for m in off on; do check "git-guard worktree ($m) $exp: $*" test "$(wg_decision "$m" "$cwd" "$*")" = "$exp"; done; }
 WM="$WGF/main"; WS="$WGF/sib"
@@ -2280,7 +2339,15 @@ wtfx() {
   reset; rm -f "$FX"/orca_wt.json "$FX"/orca_rm_hook "$FX"/orca_repo_fail "$FX"/orca_repo_offline "$FX"/orca_repo_offline_warn "$FX"/orca_repo_warn "$FX"/orca_repo_managed "$FX"/orca_wt_fail; echo '{"base":"master"}' >"$CFG"
   WCWD="$WMAIN"
 }
-wtrm() { ( cd "$WCWD" && env ORCA_BIN="$TMP/orcawt" bash "$H/worktree-rm.sh" "$@" ); }
+wtrm() { (
+  cd "$WCWD" || exit 1
+  if [ -f "$TMP/state/fixture-active" ]; then
+    export CLAUDE_PROJECT_DIR="$WMAIN"
+    mkdir -p "$WMAIN/.claude"
+    cp "$CFG" "$WMAIN/.claude/agent-harness.json"
+    bash "$H/goal.sh" set removal && bash "$H/autonomy.sh" on >/dev/null || exit 1
+  fi
+  env ORCA_BIN="$TMP/orcawt" bash "$H/worktree-rm.sh" "$@" ); }
 nrefs() { git -C "$WMAIN" for-each-ref 'refs/harness/snapshots/' | wc -l | tr -d ' '; }
 listed() { git -C "$WMAIN" worktree list --porcelain | grep -qxF "worktree $1"; }
 orca_activity() { jq -n --arg p "$WT" --argjson t "$1" '{ok:true,result:{worktrees:[{path:$p,lastActivityAt:$t}]}}' >"$FX/orca_wt.json"; }
@@ -2457,7 +2524,7 @@ flag_on; out="$(wtrm "$WT" --confirmed 2>&1)"; rc=$?
 check "worktree-rm: autonomous squash-merged exits 0" test $rc -eq 0
 check "worktree-rm: autonomous squash-merged removes directory" test ! -e "$WT"
 check "worktree-rm: autonomous squash-merged names the pull request" grep -q 'pull request for feat-x is MERGED' <<<"$out"
-rm -f "$TMP/state/autonomy.on" "$FX/view.json"
+rm -f "$TMP/state/fixture-active" "$FX/view.json"
 
 wtfx
 echo feature >"$WT/feature"
@@ -2469,13 +2536,13 @@ flag_on; out="$(wtrm "$WT" --confirmed 2>&1)"; rc=$?
 check "worktree-rm: autonomous MERGED head mismatch exits 1" test $rc -eq 1
 check "worktree-rm: autonomous MERGED head mismatch names unmerged" grep -q 'unmerged:' <<<"$out"
 check "worktree-rm: autonomous MERGED head mismatch keeps the worktree" test -d "$WT"
-rm -f "$TMP/state/autonomy.on" "$FX/view.json"
+rm -f "$TMP/state/fixture-active" "$FX/view.json"
 
 wtfx; flag_on; echo mine >"$WT/tracked"; out="$(wtrm "$WT" --confirmed 2>&1)"; rc=$?
 check "worktree-rm: autonomous dirty exits 1" test $rc -eq 1
 check "worktree-rm: autonomous dirty names uncommitted content" grep -q 'uncommitted or untracked content' <<<"$out"
 check "worktree-rm: autonomous dirty keeps the edit" grep -q mine "$WT/tracked"
-rm -f "$TMP/state/autonomy.on"
+rm -f "$TMP/state/fixture-active"
 
 wtfx; echo only >"$WT/only"; git -C "$WT" add only && git -C "$WT" commit -qm only
 rm -f "$FX/view.json"
@@ -2483,19 +2550,19 @@ flag_on; out="$(wtrm "$WT" --confirmed 2>&1)"; rc=$?
 check "worktree-rm: autonomous unmerged exits 1" test $rc -eq 1
 check "worktree-rm: autonomous unmerged names the reason" grep -q 'unmerged:' <<<"$out"
 check "worktree-rm: autonomous unmerged keeps the worktree" test -d "$WT"
-rm -f "$TMP/state/autonomy.on"
+rm -f "$TMP/state/fixture-active"
 
 wtfx; flag_on; out="$(wtrm "$WMAIN" --confirmed 2>&1)"; rc=$?
 check "worktree-rm: autonomous main worktree exits 1" test $rc -eq 1
 check "worktree-rm: autonomous main worktree names main checkout" grep -q 'main checkout' <<<"$out"
 check "worktree-rm: autonomous main worktree survives" test -d "$WMAIN/.git"
-rm -f "$TMP/state/autonomy.on"
+rm -f "$TMP/state/fixture-active"
 
 wtfx; flag_on; mkdir -p "$WB/stray"; out="$(wtrm "$WB/stray" --confirmed 2>&1)"; rc=$?
 check "worktree-rm: autonomous path outside worktrees exits 1" test $rc -eq 1
 check "worktree-rm: autonomous path outside worktrees names the reason" grep -q 'is not a worktree of a git repository' <<<"$out"
 check "worktree-rm: autonomous path outside worktrees survives" test -d "$WB/stray"
-rm -f "$TMP/state/autonomy.on"
+rm -f "$TMP/state/fixture-active"
 
 wtfx
 echo feature >"$WT/feature"
@@ -2722,7 +2789,7 @@ check "--repo ship-init: the per-user marker names the target repo" grep -qxF "$
 LCWD="$LA" LH agent-harness goal pr 9 --repo "$LT" >/dev/null 2>&1; rc=$?
 check "--repo goal pr: exits 0" test $rc -eq 0
 check "--repo goal pr: writes the target worktree's goal" test "$(jq -r .pr "$(scoped_goal_file "$LT")")" = 9
-out="$(cd "$LA" && echo '{}' | env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$LA" PATH="$TMP/lsleep:$TMP/lbin:$PATH" bash "$HOOKS/ship-stop-gate.sh" 2>/dev/null)"
+out="$(cd "$LA" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$LA" PATH="$TMP/lsleep:$TMP/lbin:$PATH" bash "$HOOKS/ship-stop-gate.sh" 2>/dev/null)"
 check "--repo: the caller session's stop gate does not block on the target goal" bash -c '! grep -q "\"decision\"" <<<"$1"' _ "$out"
 mkdir -p "$LROOT/plain" "$LM/sub"
 for bad in "main" "$LROOT/plain" "$LM/sub" "$LROOT/missing"; do
@@ -3219,7 +3286,7 @@ lw_stop() {
   local dir="${LCWD:-}"
   if [ -z "$dir" ] && [ -n "${T:-}" ] && [ -d "$T" ]; then dir="$T"; fi
   [ -n "$dir" ] || dir="$LM"
-  ( cd "$dir" && echo '{}' | env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/lsleep:$TMP/lbin:$PATH" bash "$1" )
+  ( cd "$dir" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/lsleep:$TMP/lbin:$PATH" bash "$1" )
 }
 STOP_COPIES=("$HOOKS/ship-stop-gate.sh")
 [ ! -f "$HERE/plugins/fmflurry-harness/hooks/scripts/ship-stop-gate.sh" ] || STOP_COPIES+=("$HERE/plugins/fmflurry-harness/hooks/scripts/ship-stop-gate.sh")
@@ -3254,22 +3321,24 @@ LH goal escalate "from main" >/dev/null 2>&1
 check "goal escalate from the main checkout does not mirror into the feature registry" test "$(lreg $LS .status)" = active
 LCWD="$LT" LH goal escalate "from worktree" >/dev/null 2>&1
 check "goal escalate from the worktree mirrors status and reason" test "$(lreg $LS '[.status, .reason] | join("|")')" = "escalated|from worktree"
-check "autonomy flag and goal share the main state dir from the worktree" bash -c 'cd "$1" && env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR bash "$2/autonomy.sh" on >/dev/null && test -f "$3/.claude/state/autonomy.on" && env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR bash "$2/autonomy.sh" off >/dev/null' _ "$LT" "$H" "$LM"
-touch "$LM/.claude/state/autonomy.on"
-out="$(cd "$LT" && env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/autonomy-context.sh" </dev/null)"
-check "autonomy-context hook run from the worktree sees the main flag and goal" bash -c 'grep -q "AUTONOMOUS MODE ON" <<<"$1" && grep -q "status=escalated" <<<"$1"' _ "$out"
-out="$(cd "$LT" && echo '{"tool_input":{"questions":[{"question":"q"}]}}' | env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/autonomy-ask-guard.sh")"
-check "ask-guard run from the worktree denies via the main flag" grep -q '"permissionDecision": *"deny"' <<<"$out"
+LCWD="$LT" LH autonomy on >/dev/null 2>&1
+check "autonomy refuses an escalated goal" test $? -ne 0
+LCWD="$LT" LH goal set "resumed" >/dev/null
+LCWD="$LT" LH autonomy on >/dev/null
+out="$(cd "$LT" && env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/autonomy-context.sh" <<<'{"session_id":"fixture"}')"
+check "autonomy-context hook run from the worktree sees session adoption and goal" bash -c 'grep -q "AUTONOMOUS MODE ON" <<<"$1" && grep -q "status=active" <<<"$1"' _ "$out"
+out="$(cd "$LT" && echo '{"session_id":"fixture","tool_input":{"questions":[{"question":"q"}]}}' | env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/autonomy-ask-guard.sh")"
+check "ask-guard run from the worktree denies via session adoption" grep -q '"permissionDecision": *"deny"' <<<"$out"
 check "ask-guard run from the worktree names the goal's decision log" grep -qF "log the assumption to $LM/.claude/state/decisions/$LS.tsv," <<<"$out"
-out="$(cd "$LT" && env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/autonomy-context.sh" </dev/null)"
+out="$(cd "$LT" && env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/autonomy-context.sh" <<<'{"session_id":"fixture"}')"
 check "autonomy-context run from the worktree names the goal's decision log" grep -qF "log every assumption to $LM/.claude/state/decisions/$LS.tsv (" <<<"$out"
 check "autonomy-context keeps the backticks literal" grep -qF '`agent-harness ship-merge <pr>`' <<<"$out"
-out="$(cd "$LT" && jqn -n --arg c "gh pr merge 1" '{cwd:"'"$LT"'",tool_input:{command:$c}}' | env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/autonomy-git-guard.sh")"
-check "git-guard run from the worktree uses the main flag" grep -q '"permissionDecision": *"deny"' <<<"$out"
-rm -f "$LM/.claude/state/autonomy.on"
+out="$(cd "$LT" && jqn -n --arg c "gh pr merge 1" '{session_id:"fixture",cwd:"'"$LT"'",tool_input:{command:$c}}' | env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/autonomy-git-guard.sh")"
+check "git-guard run from the worktree uses session adoption" grep -q '"permissionDecision": *"deny"' <<<"$out"
+LCWD="$LT" LH autonomy off >/dev/null
 
 # PR and push guards read the checkout the command runs in (cd, git -C, gh --head), not the session's
-lw_guard() { ( cd "$2" && jqn -n --arg c "$3" --arg d "$2" '{cwd:$d,tool_input:{command:$c}}' | env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/$1" 2>/dev/null ); }
+lw_guard() { ( cd "$2" && jqn -n --arg c "$3" --arg d "$2" '{session_id:"fixture",cwd:$d,tool_input:{command:$c}}' | env -u CLAUDE_PROJECT_DIR -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST bash "$HOOKS/$1" 2>/dev/null ); }
 lw_denied() { grep -q '"permissionDecision": *"deny"' <<<"$1"; }
 lw_fixture git
 LH ship-init feat ui cd-guard >"$FX/out" 2>/dev/null; LT="$(cat "$FX/out")"; LS=feat-ui-cd-guard
@@ -3286,7 +3355,9 @@ out="$(lw_guard pr-visual-report.sh "$LM" "gh pr create --base master --head fea
 check "pr-visual-report: --head with the worktree's provenance passes" test -z "$out"
 out="$(lw_guard pr-visual-report.sh "$LM" "gh pr create --base master --body-file $LT/bare.md")"
 check "pr-visual-report: without cd or --head the session checkout is read" test -z "$out"
-touch "$LM/.claude/state/autonomy.on"
+LCWD="$LT" LH autonomy on >/dev/null
+LH goal set "coordinate reviews" >/dev/null
+LH autonomy on >/dev/null
 check "push guard: cd into an unreviewed goal worktree denies" lw_denied "$(lw_guard autonomy-git-guard.sh "$LM" "cd $LT && git push -u origin feat/ui-cd-guard")"
 check "push guard: git -C an unreviewed goal worktree denies" lw_denied "$(lw_guard autonomy-git-guard.sh "$LM" "git -C $LT push -u origin feat/ui-cd-guard")"
 check "gh pr create guard: --head of an unreviewed goal denies" lw_denied "$(lw_guard autonomy-git-guard.sh "$LM" "gh pr create --head feat/ui-cd-guard --fill")"
@@ -3308,8 +3379,10 @@ check "push guard: cd finds the reviews recorded in the worktree" bash -c '! gre
 LA="$LROOT/caller-repo"; git init -q "$LA"; git -C "$LA" -c user.email=t@t -c user.name=t commit -q --allow-empty -m a
 LCWD="$LA" LH agent-harness ship-init feat ui cross-x --goal "cross" --repo "$LM" >"$FX/out" 2>/dev/null; LX="$(cat "$FX/out")"
 ( cd "$LX" && echo x >x && git add x && git commit -qm X ) >/dev/null 2>&1
-mkdir -p "$LA/.claude/state"; touch "$LA/.claude/state/autonomy.on"
+mkdir -p "$LA/.claude/state"
 check "push guard: the caller repo has no goal of its own" test -z "$(find "$LA/.claude/state" -name '*.json' 2>/dev/null)"
+LCWD="$LA" LH goal set "coordinate remote review" >/dev/null
+LCWD="$LA" LH autonomy on >/dev/null
 check "push guard: from another repo, a plain git -C push into an unreviewed --repo goal worktree denies" lw_denied "$(lw_guard autonomy-git-guard.sh "$LA" "git -C $LX push origin feat/ui-cross-x")"
 check "push guard: from another repo, cd into an unreviewed --repo goal worktree denies" lw_denied "$(lw_guard autonomy-git-guard.sh "$LA" "cd $LX && git push -u origin feat/ui-cross-x")"
 check "push guard: from another repo, git -C an unreviewed --repo goal worktree denies" lw_denied "$(lw_guard autonomy-git-guard.sh "$LA" "git -C $LX push -u origin feat/ui-cross-x")"
@@ -3342,7 +3415,7 @@ check "gh pr create guard: --head of an unregistered branch still denies" lw_den
 check "gh pr create guard: reviewed worktree allows a plain create" bash -c '! grep -q deny <<<"$1"' _ "$(lw_guard autonomy-git-guard.sh "$LT" "gh pr create --fill")"
 check "gh pr create guard: --head owner:branch with a foreign owner denies" lw_denied "$(lw_guard autonomy-git-guard.sh "$LT" "gh pr create --head evil:feat/ui-cd-guard --fill")"
 check "gh pr create guard: --repo other than origin denies" lw_denied "$(lw_guard autonomy-git-guard.sh "$LT" "gh pr create --repo evil/repo --fill")"
-rm -f "$LM/.claude/state/autonomy.on"
+LH autonomy off >/dev/null
 for c in "cd $LT && cd - && gh pr create" "cd $LM && pushd $LT && gh pr create" "cd $LM && cd -P $LT && gh pr create" "false || cd $LT && gh pr create" "cd ~ && gh pr create" "cd $LROOT/missing && gh pr create"; do
   out="$(lw_guard pr-visual-report.sh "$LM" "$c --base master --body-file $LT/bare.md")"
   check "pr-visual-report fails closed on an untracked cd: $c" grep -q 'cannot tell which checkout' <<<"$out"
@@ -3394,7 +3467,7 @@ check "ship-merge from inside the worktree gives the same result" test "$rc|$(gr
 # stop gate mirrors escalation and done into the registry, and teardown refuses escalated or blocked goals
 for gate in "${STOP_COPIES[@]}"; do
   gl="${gate#"$HERE"/}"
-  lw_td git; touch "$LM/.claude/state/autonomy.on"
+  lw_td git; LCWD="$T" LH autonomy on >/dev/null
   view_mut '.state="OPEN"'
   jq --arg h "$TD_HEAD" '.stop_blocks = 4 | .head_sha = $h' "$(lw_goal_file)" >"$FX/t" && mv "$FX/t" "$(lw_goal_file)"
   lw_stop "$gate" >/dev/null 2>&1
@@ -3404,7 +3477,7 @@ for gate in "${STOP_COPIES[@]}"; do
   check "teardown refuses a goal the stop gate escalated: exits 1" test $rc -eq 1
   check "teardown refuses a goal the stop gate escalated: says escalated" grep -q 'is escalated' "$FX/out"
   check "teardown refuses a goal the stop gate escalated: directory kept" test -d "$T"
-  lw_td git; touch "$LM/.claude/state/autonomy.on"
+  lw_td git; LCWD="$T" LH autonomy on >/dev/null
   lw_stop "$gate" >/dev/null 2>&1
   check "stop-gate ($gl) done: goal.json done" test "$(jq -r .status "$(lw_goal_file)")" = "done"
   check "stop-gate ($gl) done: mirrored status in the registry" test "$(lreg feat-td-x .status)" = "done"
@@ -3414,12 +3487,12 @@ check "teardown blocked goal: says blocked" grep -q 'is blocked' "$FX/out"
 lw_td git; lw_set_reg '.status = "escalated"'; view_mut '.state="OPEN"'; lw_td_refuses "an escalated registry entry"
 
 # autonomous cleanup after the goal worktree is gone: the registry entry is the proof
-lw_td git; touch "$LM/.claude/state/autonomy.on"; lw_td_run 5; rc=$?
+lw_td git; LCWD="$T" LH autonomy on >/dev/null; lw_td_run 5; rc=$?
 check "autonomous teardown: exits 0" test $rc -eq 0
 check "autonomous teardown: cleanup not refused" bash -c '! grep -q "cleanup refused" "$1"' _ "$FX/out"
 check "autonomous teardown: remote branch deleted" grep -q 'DELETE repos/o/r/git/refs/heads/feat/td-x' "$FX/gh.log"
 check "autonomous teardown: registry removed" test ! -e "$(lreg_file feat-td-x)"
-lw_gone() { lw_td git; touch "$LM/.claude/state/autonomy.on"; lw_set_reg ".path = \"$LROOT/gone/feat-td-x\" | .status = \"merged\" | $1"; git -C "${T:?}" switch -q --detach; rm -f "$FX/gh.log"; }
+lw_gone() { lw_td git; LH goal set cleanup >/dev/null; LH autonomy on >/dev/null; lw_set_reg ".path = \"$LROOT/gone/feat-td-x\" | .status = \"merged\" | $1"; git -C "${T:?}" switch -q --detach; rm -f "$FX/gh.log"; }
 lw_gone '.'; LH cleanup 5 --no-checkout >"$FX/out" 2>&1; rc=$?
 check "autonomous cleanup, registered merged PR with its worktree gone: exits 0" test $rc -eq 0
 check "autonomous cleanup, registered merged PR with its worktree gone: remote deleted" grep -q 'DELETE repos/o/r/git/refs/heads/feat/td-x' "$FX/gh.log"
@@ -3600,10 +3673,10 @@ mkdir -p "$TMP/ghfail"
 printf '#!/bin/sh\necho "gh: authentication required" >&2\nexit 4\n' >"$TMP/ghfail/gh"; chmod +x "$TMP/ghfail/gh"
 for gate in "${STOP_COPIES[@]}"; do
   gl="${gate#"$HERE"/}"
-  lw_td git; touch "$LM/.claude/state/autonomy.on"
+  lw_td git; LCWD="$T" LH autonomy on >/dev/null
   outs=""
   for _ in 1 2 3 4 5 6; do
-    outs="$outs$( cd "$T" && echo '{}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/ghfail:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" 2>/dev/null )"
+    outs="$outs$( cd "$T" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/ghfail:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" 2>/dev/null )"
   done
   check "stop-gate ($gl) unreadable PR: allows the stop" test -z "$outs"
   check "stop-gate ($gl) unreadable PR: stop_blocks unchanged after 6 checks" test "$(jq -r .stop_blocks "$(lw_goal_file)")" = 0
@@ -3655,16 +3728,18 @@ chmod +x "$TMP/dbin/direnv" "$TMP/dbin/gh" "$TMP/nodbin/gh"
 LMP="$(cd "$LM" && pwd -P)"
 for gate in "${STOP_COPIES[@]}"; do
   gl="${gate#"$HERE"/}"
-  lw_td git; touch "$LM/.claude/state/autonomy.on" "$LM/.envrc"; rm -f "$FX/direnv.log" "$FX/gh.log"
-  ( cd "$T" && echo '{}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/dbin:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>&1
+  lw_td git; LCWD="$T" LH autonomy on >/dev/null; touch "$LM/.envrc"; rm -f "$FX/direnv.log" "$FX/gh.log"
+  ( cd "$T" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/dbin:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>&1
   check "stop-gate ($gl) with .envrc and direnv: gh runs via direnv exec <root>" grep -Eq "^exec ($LM|$LMP) /[^ ]*gh pr view" "$FX/direnv.log"
   rm -f "$FX/direnv.log" "$FX/gh.log" "$LM/.envrc"; jq '.status = "active"' "$(lw_goal_file)" >"$FX/t" && mv "$FX/t" "$(lw_goal_file)"
-  ( cd "$T" && echo '{}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/dbin:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>&1
+  LCWD="$T" LH autonomy on >/dev/null
+  ( cd "$T" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/dbin:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>&1
   check "stop-gate ($gl) without .envrc: direnv is not used" test ! -e "$FX/direnv.log"
   check "stop-gate ($gl) without .envrc: plain gh still runs" grep -q '^pr view 5' "$FX/gh.log"
   if [ -z "$(type -P direnv)" ]; then
     touch "$LM/.envrc"; rm -f "$FX/gh.log"; jq '.status = "active"' "$(lw_goal_file)" >"$FX/t" && mv "$FX/t" "$(lw_goal_file)"
-    ( cd "$T" && echo '{}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/nodbin:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>&1
+    LCWD="$T" LH autonomy on >/dev/null
+    ( cd "$T" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/nodbin:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>&1
     check "stop-gate ($gl) with .envrc but no direnv: plain gh runs" grep -q '^pr view 5' "$FX/gh.log"
   fi
 done
@@ -3689,8 +3764,8 @@ chmod +x "$TMP/ebin/direnv" "$FX/evil/gh"
 cp "$TMP/dbin/gh" "$TMP/ebin/gh"
 for gate in "${STOP_COPIES[@]}"; do
   gl="${gate#"$HERE"/}"
-  lw_td git; touch "$LM/.claude/state/autonomy.on" "$LM/.envrc"; rm -f "$FX/evil.log" "$FX/gh.log"
-  ( cd "$T" && echo '{}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/ebin:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>&1
+  lw_td git; LCWD="$T" LH autonomy on >/dev/null; touch "$LM/.envrc"; rm -f "$FX/evil.log" "$FX/gh.log"
+  ( cd "$T" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR -u GH_BIN CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/ebin:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>&1
   check "stop-gate ($gl): a gh put first on PATH by .envrc is not run" test ! -e "$FX/evil.log"
   check "stop-gate ($gl): the pinned gh still ran" grep -q '^pr view 5' "$FX/gh.log"
   rm -f "$LM/.envrc"
@@ -3712,8 +3787,8 @@ rm -f "$LM/.envrc"
 # 0.4.12: an unreadable PR state notifies once and says so on stderr
 for gate in "${STOP_COPIES[@]}"; do
   gl="${gate#"$HERE"/}"
-  lw_td git; touch "$LM/.claude/state/autonomy.on"; rm -f "$FX/orca.log"
-  ( cd "$T" && echo '{}' | env -u AGENT_STATE_DIR -u GH_BIN ORCA_WORKTREE_ID='repo::/p' CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/ghfail:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>"$FX/err"
+  lw_td git; LCWD="$T" LH autonomy on >/dev/null; rm -f "$FX/orca.log"
+  ( cd "$T" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR -u GH_BIN ORCA_WORKTREE_ID='repo::/p' CLAUDE_PROJECT_DIR="$LM" PATH="$TMP/ghfail:$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" ) >/dev/null 2>"$FX/err"
   check "stop-gate ($gl) unreadable PR: one waiting notification" test "$(grep -c 'waiting: PR state unreadable' "$FX/orca.log" 2>/dev/null)" = 1
   check "stop-gate ($gl) unreadable PR: says so on stderr" grep -qx 'ship-stop-gate: PR state unreadable; allowing stop' "$FX/err"
 done
@@ -3725,14 +3800,14 @@ sg_prep() {
   LH ship-init fix gate prog >"$FX/out" 2>"$FX/err"
   T="$(cat "$FX/out")"
   LS=fix-gate-prog
-  touch "$LM/.claude/state/autonomy.on"
+  LCWD="$T" LH autonomy on >/dev/null
 }
 sg_goal() { jq -r "$1" "$(lw_goal_file)"; }
 sg_set() { jq "$@" "$(lw_goal_file)" >"$FX/t" && mv "$FX/t" "$(lw_goal_file)"; }
 sg_stop() {
   local gate="$1" input="${2:-}"
   [ -n "$input" ] || input='{}'
-  ( cd "$T" && printf '%s' "$input" | env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$LM" NOTIFY_STATE_DIR="$TMP/notify" PATH="$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" )
+  ( cd "$T" && jq -c '.session_id = "fixture"' <<<"$input" | env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$LM" NOTIFY_STATE_DIR="$TMP/notify" PATH="$TMP/lsleep:$TMP/lbin:$PATH" bash "$gate" )
 }
 sg_commit() { ( cd "$T" && echo "c$RANDOM" >>c && git add c && git commit -qm C ) >/dev/null 2>&1; }
 sg_pin() {
@@ -3848,14 +3923,14 @@ for gate in "${STOP_COPIES[@]}"; do
   sg_pin
   sg_set '.stop_blocks = 4'
   rm -rf "$TMP/notify"
-  mkdir -p "$TMP/notify/sess-gate/inflight"
-  touch "$TMP/notify/sess-gate/inflight/marker"
+  mkdir -p "$TMP/notify/fixture/inflight"
+  touch "$TMP/notify/fixture/inflight/marker"
   outs=""
-  for _ in 1 2 3 4 5 6; do outs="$outs$(sg_stop "$gate" '{"session_id":"sess-gate"}')"; done
+  for _ in 1 2 3 4 5 6; do outs="$outs$(sg_stop "$gate" '{"session_id":"fixture"}')"; done
   check "stop-gate ($gl) in-flight subagent marker: stops are allowed" test -z "$outs"
   check "stop-gate ($gl) in-flight subagent marker: stop_blocks unchanged" test "$(sg_goal .stop_blocks)" = 4
-  touch -t "$(date -v-30M +%Y%m%d%H%M.%S 2>/dev/null || date -d '30 minutes ago' +%Y%m%d%H%M.%S)" "$TMP/notify/sess-gate/inflight/marker"
-  sg_stop "$gate" '{"session_id":"sess-gate"}' >/dev/null
+  touch -t "$(date -v-30M +%Y%m%d%H%M.%S 2>/dev/null || date -d '30 minutes ago' +%Y%m%d%H%M.%S)" "$TMP/notify/fixture/inflight/marker"
+  sg_stop "$gate" '{"session_id":"fixture"}' >/dev/null
   check "stop-gate ($gl) stale subagent marker counts" test "$(sg_goal .status)" = escalated
   rm -rf "$TMP/notify"
 
@@ -3893,7 +3968,7 @@ check "cursor adapter source matches the plugin copy" cmp -s "$HERE/scripts/curs
 sg_prep
 sg_pin
 sg_set '.stop_blocks = 4'
-out="$(cd "$T" && jq -nc '{conversation_id:"c",loop_count:0,background_tasks:[{status:"running",type:"shell",command:"npm test SECRET"}]}' | env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$LM" NOTIFY_STATE_DIR="$TMP/notify" PATH="$TMP/lsleep:$TMP/lbin:$PATH" bash "$HERE/scripts/cursor-plugin/cursor-adapter.sh" "$HOOKS/ship-stop-gate.sh" stop)"
+out="$(cd "$T" && jq -nc '{conversation_id:"fixture",loop_count:0,background_tasks:[{status:"running",type:"shell",command:"npm test SECRET"}]}' | env -u AGENT_STATE_DIR CLAUDE_PROJECT_DIR="$LM" NOTIFY_STATE_DIR="$TMP/notify" PATH="$TMP/lsleep:$TMP/lbin:$PATH" bash "$HERE/scripts/cursor-plugin/cursor-adapter.sh" "$HOOKS/ship-stop-gate.sh" stop)"
 check "cursor adapter: a running background task allows the stop" test "$(jq -c . <<<"$out")" = '{}'
 check "cursor adapter: that stop is not counted" test "$(sg_goal .stop_blocks)|$(sg_goal .status)" = "4|active"
 check "cursor adapter: task text is not stored on the goal" bash -c '! grep -q SECRET "$1"' _ "$(lw_goal_file)"
@@ -3949,14 +4024,15 @@ fdw="$(scoped_goal_file "$GS/wt-d")"
 jq '.stop_blocks = 3 | .pr = null | .status = "active"' "$fc" >"$FX/t" && mv "$FX/t" "$fc"
 jq '.stop_blocks = 8 | .pr = null | .status = "active"' "$fdw" >"$FX/t" && mv "$FX/t" "$fdw"
 check "two worktrees: distinct goal files" test "$fc" != "$fdw"
-: >"$GS/main/.claude/state/autonomy.on"
-( cd "$GS/wt-c" && echo '{}' | env -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST CLAUDE_PROJECT_DIR="$GS/main" bash "$HOOKS/ship-stop-gate.sh" ) >/dev/null
+auto_in "$GS/wt-c" on >/dev/null
+( cd "$GS/wt-c" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST CLAUDE_PROJECT_DIR="$GS/main"  bash "$HOOKS/ship-stop-gate.sh" ) >/dev/null
 check "stop hook in worktree C increments C only" test "$(jq -r .stop_blocks "$fc")|$(jq -r .stop_blocks "$fdw")" = "4|8"
 ( cd "$GS/main" && git checkout -q master )
 gsh "$GS/main" set "goal main" >/dev/null
 fm="$(scoped_goal_file "$GS/main")"
+auto_in "$GS/main" on >/dev/null
 jq '.stop_blocks = 0 | .pr = null | .status = "active"' "$fm" >"$FX/t" && mv "$FX/t" "$fm"
-( cd "$GS/main" && echo '{}' | env -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST CLAUDE_PROJECT_DIR="$GS/main" bash "$HOOKS/ship-stop-gate.sh" ) >/dev/null
+( cd "$GS/main" && echo '{"session_id":"fixture"}' | env -u AGENT_STATE_DIR -u AGENT_HARNESS_TEST CLAUDE_PROJECT_DIR="$GS/main"  bash "$HOOKS/ship-stop-gate.sh" ) >/dev/null
 check "stop hook on main does not change worktree C" test "$(jq -r .stop_blocks "$fc")" = 4
 check "stop hook on main increments main" test "$(jq -r .stop_blocks "$fm")" = 1
 ( cd "$GS/main" && git checkout -q feat/a )
@@ -3982,7 +4058,7 @@ check "quarantine renames the unkeyed goal.json" test -f "$GS/main/.claude/state
 check "quarantine notice names the recorded branch" grep -q 'recorded branch feat/other' "$FX/qerr"
 check "quarantine notice says the file was not applied" grep -q 'was not applied' "$FX/qerr"
 check "quarantine is not copied onto a branch" test -z "$(grep -lE '"stop_blocks": ?7' "$GS/main/.claude/state/goals/"*.json 2>/dev/null || true)"
-rm -f "$GS/main/.claude/state/autonomy.on"
+auto_in "$GS/wt-c" off >/dev/null
 check "goal-state.sh plugin copy matches the hook" cmp -s "$HOOKS/goal-state.sh" "$HERE/plugins/fmflurry-harness/hooks/scripts/goal-state.sh"
 
 # ---- memory-lint

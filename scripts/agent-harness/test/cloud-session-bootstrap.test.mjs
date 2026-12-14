@@ -183,7 +183,9 @@ test('settings and the plugin mirror wire the SessionStart bootstrap', () => {
   assert.ok(built.scripts.includes('cloud-session-bootstrap.sh'));
   assert.match(built.json.hooks.sessionStart[0].command, /cloud-session-bootstrap\.sh sessionStart$/);
   const installer = fs.readFileSync(install, 'utf8');
-  assert.match(installer, /cloud-session-bootstrap\.sh/);
+  assert.match(installer, /source .*scripts\/lib\/claude-settings\.sh/);
+  const merger = fs.readFileSync(path.join(repo, 'scripts/lib/claude-settings.sh'), 'utf8');
+  assert.match(merger, /addhook\("SessionStart"; .*cloud-session-bootstrap\.sh/);
   assert.match(installer, /HARNESS_VARIANT=monolith/);
   assert.doesNotMatch(installer, /HARNESS_VARIANT=conductor/);
 });

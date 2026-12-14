@@ -17,14 +17,15 @@ kpi_bind_linked_worktree() {
 }
 kpi_bind_linked_worktree || true
 escalate_goal() {
-  goal_update --arg r "$1" '.status = "escalated" | .reason = $r'
-  reg_mirror --arg r "$1" '.status = "escalated" | .reason = $r'
+  goal_update --arg r "$1" 'del(.autonomy) | .status = "escalated" | .reason = $r'
+  reg_mirror --arg r "$1" 'del(.autonomy) | .status = "escalated" | .reason = $r'
 }
 cmd="${1:-status}"
 [ $# -eq 0 ] || shift
 case "$cmd" in
   set)
     goal="${1:?goal text}"
+    exclude_state_dir
     [ $# -eq 0 ] || shift
     keep_slug="" keep_pr=null
     if [ -f "$GOAL_FILE" ] && [ -n "$(goal_get '.slug // empty')" ]; then
@@ -192,7 +193,7 @@ case "$cmd" in
     reset_gate() {
       local was
       was="$(jq -c '{gate:(.gate // null), gate_reason:(.gate_reason // null), status:(.status // null), reason:(.reason // "")}' "$GOAL_FILE")"
-      goal_update 'del(.gate, .gate_reason) | if ((.status == "escalated") or (.status == "blocked")) and ((.reason // "") | test("stop blocks|total stop blocks")) then .status = "active" | .reason = "" else . end'
+      goal_update 'del(.gate, .gate_reason) | if ((.status == "escalated") or (.status == "blocked")) and ((.reason // "") | test("stop blocks|total stop blocks")) then del(.autonomy) | .status = "active" | .reason = "" else . end'
       echo "goal reset: cleared gate ($was)"
     }
     case "$field" in

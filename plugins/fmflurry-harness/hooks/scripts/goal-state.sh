@@ -3,6 +3,16 @@
 # scripts/agent-harness/goal-state.sh and .claude/hooks/goal-state.sh are the same file.
 # Hooks must not source lib.sh, so both sides source this instead.
 
+# Native jq.exe writes CRLF. Normalize its output before Bash compares IDs
+# or statuses. Installed copies keep using their pinned jq executable.
+case "${OSTYPE:-}" in
+  msys*|cygwin*|win32*)
+    _goal_jq="$(type -P jq || true)"
+    if declare -F jq >/dev/null && [ -n "${JQ:-}" ]; then _goal_jq="$JQ"; fi
+    jq() { "$_goal_jq" "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+    ;;
+esac
+
 goal_scope_clear() {
   GS_WT=""
   GS_BRANCH=""
@@ -87,6 +97,11 @@ goal_bind_file() {
     return 0
   fi
   id="$(goal_state_id 2>/dev/null || true)"
+  if [ "${2:-}" = read ]; then
+    GOAL_FILE="$dir/goals/$id.json"
+    [[ "$id" =~ ^[0-9a-f]{40}$ ]]
+    return
+  fi
   if [[ ! "$id" =~ ^[0-9a-f]{40}$ ]]; then
     mkdir -p "$dir/goals" 2>/dev/null || true
     GOAL_FILE="$dir/goals/invalid-key.json"
@@ -107,4 +122,50 @@ goal_bind_file() {
   mv "$legacy" "$dest" 2>/dev/null || return 0
   printf 'agent-harness: quarantined shared goal state %s -> %s (recorded branch %s; current %s at %s). It was not applied to this checkout.\n' \
     "$legacy" "$dest" "${branch:-unknown}" "$GS_BRANCH" "$GS_WT" >&2
+}
+
+# Reading a hook event must never create, migrate or adopt a goal.
+goal_is_autonomous() {
+  local session="$1" id
+  [[ "$session" =~ ^[A-Za-z0-9._:-]{1,200}$ ]] || return 1
+  [ "$GS_KIND" = branch ] && [ -f "$GOAL_FILE" ] || return 1
+  id="$(goal_state_id)" || return 1
+  jq -se --arg sid "$session" --arg id "$id" --arg branch "$GS_BRANCH" '
+    length == 1 and (.[0] |
+      .status == "active" and .branch == $branch and (.goal | type == "string" and test("\\S"))
+      and .autonomy.session == $sid and .autonomy.scope == $id
+      and (.autonomy.expires | type == "number" and . > now and . <= now + 14400))
+  ' "$GOAL_FILE" >/dev/null 2>&1
+}
+
+goal_session_active() {
+  [ -d "$2/goals" ] || return 1
+  local session cwd project
+  session="$(jq -ser 'if length == 1 then .[0].session_id | strings | select(test("^[a-zA-Z0-9._:-]{1,200}\\z")) else empty end' <<<"$1" 2>/dev/null)" || return 1
+  cwd="$(jq -r '.cwd // empty' <<<"$1" 2>/dev/null)" || return 1
+  cwd="${cwd:-$PWD}"
+  project="${CLAUDE_PROJECT_DIR:-$cwd}"
+  goal_scope_resolve "$cwd"
+  [ "$GS_KIND" = branch ] || return 1
+  if [ "$project" != "$cwd" ]; then
+    local repo="$GS_REPO"
+    goal_scope_resolve "$project"
+    [ "$repo" = "$GS_REPO" ] || return 1
+    goal_scope_resolve "$cwd"
+  fi
+  goal_bind_file "$2" read && goal_is_autonomous "$session"
+}
+
+# A project may defer expensive verification to CI. Do not execute config strings.
+verification_policy() {
+  local file="${CLAUDE_PROJECT_DIR:-$PWD}/.claude/agent-harness.json" top
+  if [ ! -f "$file" ]; then
+    top="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" || top=""
+    [ -z "$top" ] || file="$top/.claude/agent-harness.json"
+  fi
+  if [ -f "$file" ] && jq -se 'length == 1 and .[0].verificationPolicy == "ci-first"' "$file" >/dev/null 2>&1; then
+    echo ci-first
+  else
+    echo local
+  fi
 }

@@ -38,7 +38,7 @@ Spawn a subagent only for a clean context, parallel fan-out, or noisy output:
 
 Synthesize `why-investigator` output in this session. Do not spawn a synthesizer.
 
-Hooks enforce secrets, the exploratory tool budget, autonomy git guards, and the ship stop gate. Obey the hook. Before you say done, run the project build, lint, and the tests that cover the change, and paste the output.
+Hooks enforce secrets, the exploratory tool budget, autonomy git guards, and the ship stop gate. Obey the hook. Work interactively unless the user has adopted this goal for the current session. Follow the `verification-gate` skill and the project’s local or CI-first policy. Report the evidence and any pending checks.
 
 On Cursor, review subagents default to `grok-4.7-xhigh` and parallel fan-out defaults to `grok-4.7-medium`. Do not name a Claude, GPT, or Gemini model. Do not use a fast tier.
 
