@@ -1886,6 +1886,8 @@ check "global does not opt in for a project" test "$(install_merge '{}' | jq -r 
 WRAPPED_SETTINGS='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"if true; then exit 0; fi; bash ~/.claude/hooks/autonomy-git-guard.sh"}]}]}}'
 check "global preserves an existing conditional wrapper once" test "$(install_merge "$WRAPPED_SETTINGS" | jq -r '[.hooks.PreToolUse[].hooks[].command | select(endswith("autonomy-git-guard.sh"))] | length')" = 1
 check "global hooks are idempotent" test "$(install_merge "$merged")" = "$merged"
+drive_plugins='{"env":{"CLAUDE_CODE_PLUGIN_DIRS":"D:/Users/me/.claude/mods/autonomy-status:C:\\Tools\\My Plugin"}}'
+check "local install replaces a drive-qualified mod and preserves other Windows plugins" test "$(install_merge_local "$drive_plugins" | jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS')" = './.claude/mods/autonomy-status:C:\Tools\My Plugin'
 script_count() { jq -r --arg ev "$2" --arg m "$3" --arg s "$4" '[.hooks[$ev][]? | select((.matcher // "") == $m) | .hooks[]?.command | select(endswith($s) or endswith($s + "\""))] | length' <<<"$1"; }
 check "installer --local keeps one kpi-emit per event" test "$(script_count "$dup_merged" SessionStart "" kpi-emit.sh)" = 1
 check "installer --local keeps the project-dir kpi-emit form" test "$(jq -r '.hooks.SessionStart[0].hooks[0].command' <<<"$dup_merged" | tr -d '\r')" = 'bash "$CLAUDE_PROJECT_DIR/.claude/hooks/kpi-emit.sh"'

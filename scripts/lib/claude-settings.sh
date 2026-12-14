@@ -108,7 +108,9 @@ merge_agent_harness_settings() {
         | if $mode == "local" then .env.AGENT_HARNESS_PROJECT_HOOKS = "1" else . end
         | .env.CLAUDE_CODE_PLUGIN_DIRS = (
             (.env.CLAUDE_CODE_PLUGIN_DIRS // "") as $cur
-            | ($cur | split(":") | map(select(length > 0))) as $parts
+            # Git Bash can pass native drive paths to jq.exe. Keep their drive
+            # letter with the directory when splitting the colon-delimited list.
+            | ([$cur | scan("[A-Za-z]:(?:[/\\\\][^:]*|$)|[^:]+")]) as $parts
             | if $mode == "local" then
                 ($parts | map(select(
                     . != $mod and . != $modTilde and . != $modAbs
