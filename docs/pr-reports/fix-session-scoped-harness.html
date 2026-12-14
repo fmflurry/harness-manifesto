@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harnais · Les limites de l’autonomie</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:44px 28px;background:#faf6ee;color:#39332b;max-width:1120px;font:18px/1.48 system-ui,sans-serif;overflow-wrap:anywhere}
+header{border-top:3px solid #466a55;padding:20px 0 12px}
+small,.key{font:650 13px/1.5 system-ui;letter-spacing:1.6px;text-transform:uppercase;color:#466a55}
+h1,h2,h3{font:normal 48px/1.09 Georgia,serif;margin:14px 0}h2{font-size:30px;margin:26px 0 16px}h3{font-size:25px}p{margin:8px 0}header p{max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+article{background:#fffcf6;border:1px solid #d9cfc0;border-radius:16px;padding:20px 24px;box-shadow:0 6px 21px #3a342c0a}
+code{font:90% ui-monospace,Menlo,monospace;color:#624c2e}
+dl{display:grid;grid-template-columns:repeat(4,1fr);margin:0;padding:16px 0;background:#e1ebdf;border-radius:16px}dl div{padding:0 20px}dt{font:32px Georgia;color:#30543f}dd{margin:5px 0;font-size:16px}
+.note{font-size:15px;color:#62584b;margin:14px 0}
+@media(max-width:750px){body{padding:20px 14px;font-size:16px}.grid,dl{grid-template-columns:1fr;gap:12px}h1{font-size:34px}h2{font-size:26px}article{padding:18px}}
+</style></head>
+<body>
+<header><small>Harness Manifesto &nbsp; / &nbsp; 0.7.2</small>
+<h1>Où s’arrête l’autonomie de l’agent ?</h1>
+<p>Chaque session démarre en mode interactif. Une autorisation donnée dans un projet ne se transmet ni à une autre session ni à une autre branche.</p></header>
+<main><div class="grid">
+<article><div class="key">01 &nbsp; Autorisation</div><h3>Un objectif, quatre heures au plus</h3><p>Après avoir défini l’objectif, le développeur lance <code>/autonomous on</code>. La fin de l’objectif, son remplacement ou une escalade annule l’autorisation.</p></article>
+<article><div class="key">02 &nbsp; Installation</div><h3>Qui exécute le hook ?</h3><p>Le hook global cède la main si le projet a activé le hook local correspondant à l’événement et à l’outil. Si le script local manque, le hook global reste actif.</p></article>
+<article><div class="key">03 &nbsp; Fusion</div><h3>Des contrôles sur le bon commit</h3><p>Les tests restent locaux par défaut. En mode <code>ci-first</code>, la fusion exige au moins un job réussi et la réussite de tous les contrôles obligatoires sur le dernier commit de la PR.</p></article>
+<article><div class="key">04 &nbsp; Contexte</div><h3>Des consignes plus courtes</h3><p>Les quatre règles communes modifiées passent de 3 281 à 1 099 mots. L’agent consulte les procédures détaillées à la demande, dans les skills.</p></article>
+</div>
+<h2>Résultats locaux avant publication</h2>
+<dl><div><dt>397</dt><dd>tests Node réussis</dd></div><div><dt>2 832</dt><dd>tests Bash réussis</dd></div><div><dt>2 712</dt><dd>comparaisons Git sans écart inattendu</dd></div><div><dt>20 / 20</dt><dd>évaluations hors ligne réussies</dd></div></dl>
+<p class="note">Deux tests Node ignorés sur cette machine. Les évaluations vérifient les scénarios et les solutions de référence. Mesurer le comportement de l’agent demande une exécution avec modèle.</p>
+<p class="note">Les métriques ci-dessous couvrent uniquement les événements de hooks enregistrés sous l’ancien nom du dépôt. Elles ne mesurent pas la durée totale du développement.</p>
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/settings-opencode  fix/session-scoped-harness  pr n/a. Status: complete.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">6h58m</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">5s (gaps over 5m excluded)</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">cursor 1, claude 0, opencode 0, agy 0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr></table>
+<p style="margin:10px 0 0">Tools: Bash 6</p>
+<p style="margin:4px 0 0">Skills: none</p>
+<p style="margin:4px 0 0">Agents: main 0, generalPurpose 6</p>
+<p style="margin:4px 0 0">Failure tools: none. Durations: n/a.</p>
+</section>
+</main>
+</body></html>
