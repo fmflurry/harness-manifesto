@@ -10,15 +10,15 @@
 
 # harness-manifesto
 
-Un harness pour **Claude Code**, **OpenCode** et **Cursor**. Anciennement [settings-opencode](https://github.com/fmflurry/settings-opencode) ; cette URL redirige ici. On installe une variante. **Monolith** est le défaut. **Conductor** est opt-in. Les skills forment un seul arbre partagé dans les deux cas.
+Un harness pour **Claude Code**, **OpenCode**, **Cursor**, **Mistral Vibe**, **Antigravity** et **Codex**. Anciennement [settings-opencode](https://github.com/fmflurry/settings-opencode) ; cette URL redirige ici. On installe une variante. **Monolith** est le défaut. **Conductor** est opt-in. Les skills forment un seul arbre partagé dans les deux cas.
 
 Licence MIT. Forkez-le. L'arbre suit le workflow, donc traitez-le comme une référence vivante.
 
-Un harness pour **Claude Code**, **OpenCode** et **Cursor**. Anciennement settings-opencode. **Monolith** est le défaut, **Conductor** est opt-in. Les schémas sont en anglais et partagés. [Choisir une variante](#variantes-fr) et [Comment une demande avance](#parcours-fr) reprennent le même choix en français. L'installation est dans [Installation publique](#public-install).
+Un harness pour **Claude Code**, **OpenCode**, **Cursor**, **Mistral Vibe**, **Antigravity** et **Codex**. Anciennement settings-opencode. **Monolith** est le défaut, **Conductor** est opt-in. Les schémas sont en anglais et partagés. [Choisir une variante](#variantes-fr) et [Comment une demande avance](#parcours-fr) reprennent le même choix en français. L'installation est dans [Installation publique](#public-install).
 
 <a id="variants"></a>
 
-## Un harness, deux variantes, trois hôtes
+## Un harness, deux variantes
 
 <p align="center">
   <a href="harness/monolith-vs-conductor.html"><img src="harness/monolith-vs-conductor.png" alt="Un harness, deux variantes, trois hôtes. Monolith est l'installation par défaut. Conductor est opt-in." width="100%" /></a>
@@ -26,13 +26,16 @@ Un harness pour **Claude Code**, **OpenCode** et **Cursor**. Anciennement settin
 
 [Ouvrir la comparaison](harness/monolith-vs-conductor.html) (un fichier HTML, sans réseau). [La même page en français, plus bas](#variantes-fr).
 
-Trois hôtes, un seul arbre d'installation :
+Choisissez l’installateur de votre hôte.
 
 | Hôte | Où ça atterrit |
 | --- | --- |
 | OpenCode | `~/.config/opencode/`. Fichier pivot : `opencode.jsonc`. Entrée : `install.sh` ou `bootstrap.sh`. |
 | Claude Code | Miroir optionnel `~/.claude/` : settings, hooks, rules, agents, skills synchronisés. Même variante qu'OpenCode quand les deux sont installés. |
-| Cursor | Plugin `fmflurry-harness` via `install-cursor.sh`. Version **0.4.36** dans `scripts/cursor-plugin/config.json`. Les agents sont marqués `readonly` ou non. Cet hôte n'a pas de liste d'écriture par agent. |
+| Cursor | Plugin `fmflurry-harness` via `install-cursor.sh`. Version dans `scripts/cursor-plugin/config.json`. Les agents sont marqués `readonly` ou non. Cet hôte n'a pas de liste d'écriture par agent. |
+| Codex | Plugin natif via `./install-codex.sh`. [Installation et validation des hooks](#codex). |
+| Mistral Vibe | `./install-vibe.sh` |
+| Antigravity | `./install-agy.sh` |
 
 **Monolith** est `variants/monolith/`. Ces commandes l'installent quand la variante est omise : `./install.sh --yes`, `./install.sh --local`, `bootstrap.ps1`, `settings-sync` et `./install-cursor.sh`. `install.sh` copie l'arbre Conductor, puis `scripts/variants/apply-monolith.mjs` superpose le roster allégé sur cette copie. Le checkout source reste tel quel.
 
@@ -70,9 +73,21 @@ Changer de variante retire les agents, commandes et règles de l'autre. Revenir 
 ./install.sh --variant orchestration # alias de Conductor
 ./install-cursor.sh                  # plugin Cursor, défaut Monolith
 ./install-cursor.sh --variant conductor
+./install-codex.sh
+./install-codex.sh --variant conductor
 ```
 
 Windows : `bootstrap.ps1` sans variante est Monolith. `bootstrap.ps1 conductor` sélectionne Conductor. `orchestration` est le même alias.
+
+## Codex
+
+Sur macOS ou Linux, installez Git, Bash, jq, Node.js 22+ et la CLI Codex avec `codex plugin` (testée en 0.177.1). Depuis la racine du dépôt, lancez `./install-codex.sh` pour Monolith ou `./install-codex.sh --variant conductor` pour Conductor. Relancez la commande après une mise à jour. Utilisez `--status` pour vérifier l’installation et `--uninstall` pour retirer le plugin et sa source locale.
+
+Ouvrez un nouveau fil et vérifiez les sept [hooks](https://developers.openai.com/codex/hooks/) dans **Paramètres → Hooks** ou avec `/hooks` dans le terminal. Codex attend votre accord avant de les exécuter. Ils contrôlent notamment les commandes Git, les PR, certains fichiers sensibles dans les patchs et le suivi de l’objectif. Une demande de confirmation du garde Git bloque la commande et indique de la lancer manuellement. Les hooks ne couvrent pas tous les outils.
+
+Essayez `$fmflurry-harness:verify` ou `$fmflurry-harness:harness`. Dix skills donnent accès à la bibliothèque à la demande. Les rôles Conductor servent de guides, toute délégation reste soumise aux règles Codex. L’autonomie exige un objectif, une activation explicite et un identifiant de fil. Les évaluations hors ligne se lancent avec `$fmflurry-harness:eval`.
+
+Le plugin s’installe pour le profil actif sous `$CODEX_HOME` (par défaut `~/.codex`). Le répertoire `harness-manifesto/` y est généré et remplacé à chaque installation. Les réglages du modèle, les permissions, les serveurs MCP et la CLI globale des autres hôtes sont préservés. Les KPI locaux distinguent `codex` et ignorent les transcriptions. Voir [les événements](kpi-events.md).
 
 <a id="variantes-fr"></a>
 

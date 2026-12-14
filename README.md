@@ -10,15 +10,15 @@
 
 # harness-manifesto
 
-One harness for **Claude Code**, **OpenCode**, and **Cursor**. Formerly [settings-opencode](https://github.com/fmflurry/settings-opencode); that URL redirects here. You install one variant. **Monolith** is the default. **Conductor** is opt-in. Skills are one shared tree either way.
+One harness for **Claude Code**, **OpenCode**, **Cursor**, **Mistral Vibe**, **Antigravity** and **Codex**. Formerly [settings-opencode](https://github.com/fmflurry/settings-opencode); that URL redirects here. You install one variant. **Monolith** is the default. **Conductor** is opt-in. Skills are one shared tree either way.
 
 MIT licensed. Fork it. The tree moves with the workflow, so treat it as a living reference.
 
-Un harness pour **Claude Code**, **OpenCode** et **Cursor**. Anciennement settings-opencode. **Monolith** est le défaut, **Conductor** est opt-in. Les schémas sont en anglais et partagés. [Choisir une variante](#variantes-fr) et [Comment une demande avance](#parcours-fr) reprennent le même choix en français. L'installation est dans [Public install](#public-install).
+Un harness pour **Claude Code**, **OpenCode**, **Cursor**, **Mistral Vibe**, **Antigravity** et **Codex**. Anciennement settings-opencode. **Monolith** est le défaut, **Conductor** est opt-in. Les schémas sont en anglais et partagés. [Choisir une variante](#variantes-fr) et [Comment une demande avance](#parcours-fr) reprennent le même choix en français. L'installation est dans [Public install](#public-install).
 
 <a id="variants"></a>
 
-## One harness, two variants, three hosts
+## One harness, two variants
 
 <p align="center">
   <a href="docs/harness/monolith-vs-conductor.html"><img src="docs/harness/monolith-vs-conductor.png" alt="One harness, two variants, three hosts. Monolith is the default install. Conductor is opt-in." width="100%" /></a>
@@ -26,13 +26,14 @@ Un harness pour **Claude Code**, **OpenCode** et **Cursor**. Anciennement settin
 
 [Open the comparison](docs/harness/monolith-vs-conductor.html) (one HTML file, no network). [La même page en français, plus bas](#variantes-fr).
 
-Three hosts, one install tree:
+Choose an installer for your host.
 
 | Host | Where it lands |
 | --- | --- |
 | OpenCode | `~/.config/opencode/`. Hub file: `opencode.jsonc`. Entry: `install.sh` or `bootstrap.sh`. |
 | Claude Code | Optional `~/.claude/` mirror: settings, hooks, rules, agents, synced skills. Same variant as OpenCode when you install both. |
-| Cursor | Plugin `fmflurry-harness` via `install-cursor.sh`. Version **0.4.36** in `scripts/cursor-plugin/config.json`. Agents are marked `readonly` or not. This host has no per-agent write allowlist. |
+| Cursor | Plugin `fmflurry-harness` via `install-cursor.sh`. Version in `scripts/cursor-plugin/config.json`. Agents are marked `readonly` or not. This host has no per-agent write allowlist. |
+| Codex | Native plugin via `./install-codex.sh`. [Install and review hooks](#codex). |
 | Mistral Vibe | `~/.vibe/` via `install-vibe.sh`, built from the Cursor plugin by `scripts/build-vibe.mjs`: `AGENTS.md` (rules), `agents/*.toml` + `prompts/*.md`, `skills/` (commands without a same-name skill become skills), MCP servers merged into `config.toml`. Vibe has no tool hooks, so hook-enforced rules are prose only. `--migrate-legacy` removes the old hand port. |
 | Antigravity (`agy`) | `~/.gemini/config/plugins/fmflurry-harness/` (or `./.agents/plugins/fmflurry-harness/` with `--local`) via `install-agy.sh`, built by `scripts/build-agy.mjs`: `plugin.json`, `agents/*.md`, `rules/*.md`, `skills/`, `hooks.json` via `scripts/agy/agy-adapter.sh`, and `mcp_config.json`. |
 
@@ -72,6 +73,8 @@ Switching variants removes the other variant's agents, commands, and rules. Retu
 ./install.sh --variant orchestration # alias of Conductor
 ./install-cursor.sh                  # Cursor plugin, default Monolith
 ./install-cursor.sh --variant conductor
+./install-codex.sh
+./install-codex.sh --variant conductor
 ./install-vibe.sh                    # Mistral Vibe (~/.vibe), default Monolith
 ./install-agy.sh                     # Antigravity plugin (~/.gemini/config/plugins/), default Monolith
 ./install-agy.sh --variant conductor
@@ -79,6 +82,16 @@ Switching variants removes the other variant's agents, commands, and rules. Retu
 ```
 
 Windows: `bootstrap.ps1` with no variant is Monolith. `bootstrap.ps1 conductor` selects Conductor. `orchestration` is the same alias.
+
+## Codex
+
+On macOS or Linux, install Git, Bash, jq, Node.js 22+ and a Codex CLI with `codex plugin` (tested with 0.177.1). Run `./install-codex.sh` for Monolith or `./install-codex.sh --variant conductor` for Conductor. Rerun to upgrade. Use `--status` to check the selected variant and `--uninstall` to remove the plugin and its local marketplace.
+
+Start a new thread and review the seven [hook definitions](https://developers.openai.com/codex/hooks/) in **Settings → Hooks** or run `/hooks` in the CLI. Codex skips untrusted hooks. These cover session guidance, Git and PR checks for Bash, sensitive filenames in patches, goal progress and local metrics. A Git guard request for confirmation blocks the command and directs you to a terminal. Hooks cover selected tool paths only.
+
+Try `$fmflurry-harness:verify` or `$fmflurry-harness:harness`. Ten entry skills load playbooks on demand. Conductor roles are checklists and delegation follows Codex permissions. Autonomy needs explicit adoption, a goal and a thread ID. Use `$fmflurry-harness:eval` for offline checks. Model runs require a separately configured adapter and model.
+
+The installer registers a [local marketplace](https://developers.openai.com/plugins/build/plugins) under `$CODEX_HOME/harness-manifesto` (default home `~/.codex`) through the CLI. This directory is generated and replaced on updates. The plugin bundles its own `bin/agent-harness` and preserves other hosts’ wrappers, model settings, sandbox, approvals and MCP configuration. [KPI events](docs/kpi-events.md) record the Codex host without reading transcripts. For a standalone marketplace build, use `node scripts/build-codex.mjs --out NEW_DIRECTORY`.
 
 <a id="variantes-fr"></a>
 

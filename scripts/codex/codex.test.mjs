@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync, spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { buildCodex, selector } from '../build-codex.mjs';
+
+const read = p => fs.readFileSync(p, 'utf8');
+const json = p => JSON.parse(read(p));
+const repo = path.resolve(import.meta.dirname, '../..');
+const installer = path.join(repo, 'install-codex.sh');
+
+function fixture(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'codex test '));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const cwd = path.join(home, 'project');
+  fs.mkdirSync(cwd);
+  const env = {
+    ...process.env, HOME: home, CODEX_HOME: path.join(home, '.codex'), CODEX_THREAD_ID: 'thread-1',
+    AGENT_HARNESS_KPI: '0', AGENT_HARNESS_TEST: '1', HARNESS_VARIANT: '',
+    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  };
+  delete env.CLAUDE_PROJECT_DIR;
+  const run = (cmd, ...args) => execFileSync(cmd, args, { cwd, env, encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();
+  run('git','init','-q','-b','feat/codex');
+  return { home, cwd, run, env };
+}
+
+for (const variant of ['monolith', 'conductor']) {
+  test('portable marketplace and on-demand playbooks for ' + variant, t => {
+    const { home } = fixture(t);
+    const dir = path.join(home, 'output');
+    const root = buildCodex(dir, variant);
+    const market = json(path.join(dir, '.agents/plugins/marketplace.json'));
+    const manifest = json(path.join(root, 'plugin.json'));
+    assert.equal(manifest.name + '@' + market.name, selector);
+    assert.equal(path.resolve(dir, market.plugins[0].source.path), root);
+    assert.equal(read(path.join(root, '.harness-variant')).trim(), variant);
+    const skills = fs.readdirSync(path.join(root, 'skills'));
+    assert.equal(skills.length, 10);
+    for (const name of skills) {
+      const file = path.join(root, 'skills', name, 'SKILL.md');
+      assert.ok(read(file).includes('name: ' + name + '\n'));
+      assert.ok(fs.existsSync(path.resolve(path.dirname(file), read(file).match(/\[the playbook\]\(([^)]+)\)/)[1])));
+    }
+    assert.ok(json(path.join(root,'evals/skills.json')).length > 50);
+    assert.match(read(path.join(root, 'guidance.md')), new RegExp(variant));
+    assert.throws(() => buildCodex(dir, variant), /EEXIST/);
+    assert.throws(() => buildCodex(dir, 'unknown'), /Invalid variant/);
+  });
+}
+
+test('Codex runs shared guards, scopes goals and never sends content to KPI logs', t => {
+  const { home, cwd, env, run } = fixture(t);
+  const root = buildCodex(path.join(home, 'output'), 'conductor');
+  const cli = path.join(root, 'bin/agent-harness');
+  const hooks = json(path.join(root, 'hooks/hooks.json')).hooks;
+  const log = path.join(home, 'events.jsonl');
+  const call = (event, data = {}) => {
+    const handler = hooks[event][0].hooks[0];
+    const input = JSON.stringify({ hook_event_name: event, session_id: 'thread-1', cwd, ...data });
+    const text = execFileSync('/bin/sh', ['-c', handler.command], { input, cwd, encoding:'utf8',
+      env: { ...env, PLUGIN_ROOT:root, AGENT_HARNESS_KPI:'1', AGENT_HARNESS_KPI_LOG:log } });
+    return text ? JSON.parse(text) : {};
+  };
+  const pre = (command, tool_name = 'Bash') => call('PreToolUse', { tool_name, tool_input: { command } }).hookSpecificOutput?.permissionDecision;
+  assert.equal(pre('git status'), undefined);
+  assert.equal(pre('git push origin HEAD:master'), 'deny');
+  assert.equal(pre('gh pr create --body "missing report"'), 'deny');
+  assert.equal(pre('agent-harness worktree-rm /x --confirmed'), 'deny');
+  assert.equal(pre('*** Update File: README.md\n*** Move to: src/.env.local', 'apply_patch'), 'deny');
+  assert.equal(pre('*** Add File: .env.example', 'apply_patch'), undefined);
+  assert.equal(run(cli, 'autonomy','status'), 'autonomy: off');
+  assert.deepEqual(call('Stop'), {});
+  assert.match(call('SessionStart').hookSpecificOutput.additionalContext, /conductor/);
+  run(cli, 'goal', 'set', 'private goal');
+  run(cli, 'autonomy', 'on');
+  assert.match(call('UserPromptSubmit').hookSpecificOutput.additionalContext, /AUTONOMOUS MODE ON/);
+  assert.deepEqual(call('UserPromptSubmit', { session_id:'different-thread' }), {});
+  assert.deepEqual(call('Stop', { session_id:'different-thread' }), {});
+  run(cli, 'autonomy', 'off');
+  fs.writeFileSync(path.join(cwd,'.claude/agent-harness.json'), '{"verificationPolicy":"ci-first"}');
+  assert.match(call('UserPromptSubmit').hookSpecificOutput.additionalContext, /ci-first/);
+  call('PostToolUse', { tool_name:'Bash', tool_response:{ is_error:true, text:'secret-text' } });
+  call('SessionEnd', { transcript_path: '/private/transcript.json', tokens: 4000 });
+  assert.doesNotMatch(read(log), /private goal|secret-text|private\/transcript|missing report|git push|\.env\.local/);
+  const rows = read(log).trim().split('\n').map(line => JSON.parse(line));
+  assert.ok(rows.every(r => r.tool === 'codex' && r.variant === 'conductor' && r.tokens === null));
+  assert.equal(rows.filter(r => r.kind === 'session_end').length, 1);
+  assert.ok(rows.some(r => r.kind === 'tool_result' && r.ok === false));
+  assert.ok(rows.some(r => r.kind === 'guard_block'));
+});
+
+test('refuse unmanaged state and unknown arguments before changing settings', t => {
+  const { run, env } = fixture(t);
+  const foreign = path.join(env.CODEX_HOME, 'harness-manifesto');
+  fs.mkdirSync(foreign, { recursive: true });
+  const file = path.join(foreign, 'personal');
+  fs.writeFileSync(file, 'kept');
+  for (const flag of ['--uninstall', '--unknown', '--variant=typo']) assert.throws(() => run(installer, flag));
+  assert.equal(read(file), 'kept');
+});
+
+// Ask Codex itself which resources a fresh thread would see. No model or trust changes.
+async function checkDiscovery(cwd, env) {
+  const server = spawn('codex', ['app-server'], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], timeout: 30000 });
+  const send = (method, id, params) => server.stdin.write(JSON.stringify({ method, id, params }) + '\n');
+  const responses = new Map();
+  try {
+    send('initialize', 1, { clientInfo: { name: 'harness_test', version: '1.0' }, capabilities: { experimentalApi: true } });
+    for await (const line of createInterface({ input: server.stdout })) {
+      const { id, result, error } = JSON.parse(line);
+      if (!id) continue;
+      assert.equal(error, undefined);
+      if (id === 1) {
+        send('initialized', undefined, {});
+        send('hooks/list', 2, { cwds: [cwd] });
+        send('skills/list', 3, { cwds: [cwd] });
+      } else responses.set(id, result.data[0]);
+      if (responses.size === 2) break;
+    }
+    const hooks = responses.get(2).hooks.filter(h => h.pluginId === selector);
+    assert.equal(hooks.length, 7);
+    assert.ok(hooks.every(h => h.trustStatus === 'untrusted'));
+    assert.equal(responses.get(3).skills.filter(s => s.name.startsWith('fmflurry-harness:') && s.enabled).length, 10);
+  } finally { server.kill(); }
+}
+
+test('native CLI install, upgrade, offline evaluation and removal', {
+  skip: spawnSync('codex', ['--version']).status !== 0 && !process.env.REQUIRE_CODEX,
+}, async t => {
+  const { home, cwd, env, run } = fixture(t);
+  const config = path.join(env.CODEX_HOME, 'config.toml');
+  fs.mkdirSync(env.CODEX_HOME, { recursive:true });
+  fs.writeFileSync(config, '# personal settings\nmodel = "user-model"\n');
+  const personal = path.join(env.CODEX_HOME, 'hooks.json');
+  fs.writeFileSync(personal, '{"hooks":{}}');
+  const old = path.join(home, '.local/bin/agent-harness');
+  fs.mkdirSync(path.dirname(old), { recursive:true });
+  fs.writeFileSync(old, 'other host');
+  run(installer);
+  assert.match(run(installer,'--status'), /enabled monolith/);
+  run(installer, '--variant', 'orchestration');
+  assert.match(run(installer,'--status'), /enabled conductor/);
+  const plugin = JSON.parse(run('codex','plugin','list','-m','harness-manifesto','--json')).installed;
+  assert.equal(plugin.filter(p => p.pluginId === selector && p.enabled).length, 1);
+  await checkDiscovery(cwd, env);
+  const root = path.join(env.CODEX_HOME, 'plugins/cache/harness-manifesto/fmflurry-harness/local');
+  const log = path.join(home,'checker.jsonl');
+  run(path.join(root,'bin/agent-harness'), 'eval','--log',log);
+  const rows = read(log).trim().split('\n').map(row => JSON.parse(row));
+  assert.equal(rows.length, 20);
+  assert.ok(rows.every(r => r.tool === 'codex' && r.pass === true));
+  run(installer,'--uninstall');
+  assert.match(run(installer,'--status'), /not installed/);
+  assert.ok(!fs.existsSync(root));
+  assert.equal(read(old), 'other host');
+  assert.equal(read(personal), '{"hooks":{}}');
+  assert.match(read(config), /model = "user-model"/);
+  assert.doesNotMatch(read(config), /harness-manifesto/);
+});
