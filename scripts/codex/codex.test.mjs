@@ -125,7 +125,9 @@ async function checkDiscovery(cwd, env) {
     const hooks = responses.get(2).hooks.filter(h => h.pluginId === selector);
     assert.equal(hooks.length, 7);
     assert.ok(hooks.every(h => h.trustStatus === 'untrusted'));
-    assert.equal(responses.get(3).skills.filter(s => s.name.startsWith('fmflurry-harness:') && s.enabled).length, 10);
+    const enabled = responses.get(3).skills.filter(s => s.name.startsWith('fmflurry-harness:') && s.enabled);
+    assert.equal(enabled.length, 11);
+    assert.ok(enabled.some(s => s.name === 'fmflurry-harness:eval-create'));
   } finally { server.kill(); }
 }
 
