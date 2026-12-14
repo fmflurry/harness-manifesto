@@ -179,7 +179,7 @@ function record(log, home, work, variant, fields) {
       AGENT_HARNESS_KPI: '1',
       AGENT_HARNESS_KPI_LOG: eventFile.split(path.sep).join('/'),
       AGENT_HARNESS_TEST: '1',
-      AGENT_HARNESS_TOOL: 'cursor',
+      AGENT_HARNESS_TOOL: process.env.AGENT_HARNESS_TOOL || 'cursor',
       AGENT_HARNESS_VARIANT: variant,
     },
   });
@@ -196,6 +196,8 @@ function prepareHome(root, variant) {
   fs.mkdirSync(path.join(home, '.config', 'opencode'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', '.harness-variant'), `${variant}\n`);
   fs.writeFileSync(path.join(home, '.config', 'opencode', '.harness-variant'), `${variant}\n`);
+  fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.codex', '.harness-variant'), variant + '\n');
   return home;
 }
 
@@ -210,6 +212,7 @@ function runModel(work, home, task) {
     timeout: Number(process.env.AGENT_HARNESS_EVAL_TIMEOUT_MS || 900000),
     env: {
       ...checkerEnv(home),
+      CODEX_HOME: path.join(home, '.codex'),
       AGENT_HARNESS_EVAL_PROMPT: task.prompt || '',
       AGENT_HARNESS_EVAL_MODEL: model,
       AGENT_HARNESS_VARIANT: task.variant,
@@ -219,7 +222,7 @@ function runModel(work, home, task) {
   if (result.error) throw result.error;
   const data = fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : {};
   const observation = {};
-  if (['claude', 'opencode', 'cursor'].includes(data.tool)) observation.tool = data.tool;
+  if (['claude', 'opencode', 'cursor', 'agy', 'codex'].includes(data.tool)) observation.tool = data.tool;
   for (const field of ['tokens', 'tool_calls']) {
     if (Number.isSafeInteger(data[field]) && data[field] >= 0) observation[field] = data[field];
   }

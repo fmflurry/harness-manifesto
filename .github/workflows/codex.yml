@@ -1,0 +1,46 @@
+name: codex
+
+on:
+  push:
+    branches: [master]
+    paths: &paths
+      - '.github/workflows/codex.yml'
+      - 'install-codex.sh'
+      - 'scripts/codex/**'
+      - 'scripts/build-codex.mjs'
+      - 'scripts/build-cursor-plugin.mjs'
+      - 'scripts/cursor-plugin/**'
+      - 'scripts/agent-harness/**'
+      - '.claude/**'
+      - 'commands/**'
+      - 'skills/**'
+      - 'variants/**'
+      - 'evals/**'
+  pull_request:
+    branches: [master]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  codex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install pinned Codex CLI in the runner temp directory
+        run: |
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund @openai/codex@0.177.1
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Test native plugins, hook payloads and offline evaluations
+        env:
+          REQUIRE_CODEX: '1'
+        run: |
+          codex --version
+          node --test scripts/codex/codex.test.mjs

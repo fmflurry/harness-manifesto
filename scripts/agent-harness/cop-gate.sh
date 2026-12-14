@@ -7,6 +7,7 @@ here="$(CDPATH= cd -P -- "$_dir" && builtin pwd -P)"
 hook=""
 for c in \
   "$here/../../.claude/hooks/cop-review-gate.sh" \
+  "$here/../../hooks/cop-review-gate.sh" \
   "$here/hooks/cop-review-gate.sh" \
   "${HOME:-}/.claude/hooks/cop-review-gate.sh"
 do

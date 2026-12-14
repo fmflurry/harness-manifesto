@@ -8,7 +8,7 @@ import { formatDuration, readEvents } from './kpi-report.mjs';
 export const IDLE_GAP_MIN = 5;
 export const TOP_N = 8;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const HOSTS = ['cursor', 'claude', 'opencode', 'agy'];
+const HOSTS = ['cursor', 'claude', 'opencode', 'agy', 'codex'];
 const SPAWN_TOOL = /^(task|agent)$/i;
 const ACTIVITY = new Set(['tool_call', 'tool_result', 'session_start', 'session_end', 'subagent_spawn', 'subagent_stop']);
 const BASE_BRANCH = new Set(['master', 'main', 'HEAD', 'unknown', '']);
@@ -727,6 +727,7 @@ export function copyReport(input) {
       claude: sessionCount(sessions.claude, coverage.collected),
       opencode: sessionCount(sessions.opencode, coverage.collected),
       agy: sessionCount(sessions.agy, coverage.collected),
+      codex: sessionCount(sessions.codex, coverage.collected),
     },
     tools: namedRows(input.tools, 'count', cleanTool),
     skills: namedRows(input.skills, 'count', cleanSkill),

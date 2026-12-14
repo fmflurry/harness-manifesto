@@ -2,6 +2,10 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.7.3] - 2026-12-14
+
+- Recognize Codex as a distinct host in the shared KPI emitter without reading Codex transcripts.
+
 ## [0.7.2] - 2026-12-14
 
 - Scope autonomous behavior to an explicitly adopted goal for one session, checkout and branch. Keep base branch protections interactive.
