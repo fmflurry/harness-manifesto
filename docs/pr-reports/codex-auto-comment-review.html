@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automatic comment review in Codex</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:48px 6%;max-width:1180px;background:#FAF6EE;color:#252d27;font:17px/1.48 system-ui,sans-serif}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+b,small,strong{font:650 13px/1.5 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.11em;color:#16604b}
+header{border-bottom:1px solid #c9c4b8;padding-bottom:16px}
+h1,h2{font-family:Georgia,serif;font-weight:450;line-height:1.04}
+h1{font-size:clamp(38px,5.1vw,64px);letter-spacing:-.045em;margin:40px 0 18px}h2{font-size:28px;margin:12px 0}
+p{margin:0 0 16px}main{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:34px 0 24px}
+article{background:#fffcf6;border:1px solid #dad5c9;border-radius:20px;padding:24px}article:nth-child(2){background:#174d41;color:white}article:nth-child(2) b{color:#c6ebcf}
+code{font:14px ui-monospace,monospace}aside{background:#f1e7d6;border-radius:18px;padding:22px 26px}
+footer{margin-top:24px}footer span{font-size:15px} @media(max-width:760px){main{grid-template-columns:1fr}body{padding:26px 5%}}
+</style>
+<body><header><b>Harness Manifesto &nbsp; / &nbsp; Codex</b><small>Monolith &amp; Conductor · 0.7.5</small></header>
+<h1>Comment review on every edit</h1>
+<p>Previously, cleanup needed a separate request. A trusted Codex hook now loads the review instructions on every turn.</p>
+<main><article><b>01 &nbsp; / &nbsp; Prompt</b><h2>Load the rule</h2><p>UserPromptSubmit supplies the same playbook on ordinary requests and follow-ups.</p><code>codex/adapter.mjs</code></article>
+<article><b>02 &nbsp; / &nbsp; Edit</b><h2>Check the scope</h2><p>Review new and changed comments. Leave other edits alone. Expand the scope only on request.</p><code>interfectio-commentarum.md</code></article>
+<article><b>03 &nbsp; / &nbsp; Verify</b><h2>Protect intent</h2><p>Remove narration. Keep necessary directives, licenses and public contracts. Verify the diff.</p><code>haruspex-commentorum.txt</code></article>
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/settings-opencode  codex/auto-comment-review  pr n/a. Status: partial. Coverage: empty selection.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr></table>
+<p style="margin:10px 0 0">Tools: N/A</p>
+<p style="margin:4px 0 0">Skills: N/A</p>
+<p style="margin:4px 0 0">Agents: N/A</p>
+<p style="margin:4px 0 0">Failure tools: N/A. Durations: n/a.</p>
+</section>
+</main>
+<aside><strong>Deployment check</strong><br>Review updated plugin hooks in Codex Settings. Without trust, Codex skips the hook. The agent applies the rule. The hook never writes to the project.</aside>
+<footer><span>Native discovery · Packaging · Prompt delivery · Evaluation tooling</span><strong>10 tests passed</strong></footer></body></html>
