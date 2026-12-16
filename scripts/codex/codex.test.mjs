@@ -39,8 +39,13 @@ for (const variant of ['monolith', 'conductor']) {
     assert.equal(path.resolve(dir, market.plugins[0].source.path), root);
     assert.equal(read(path.join(root, '.harness-variant')).trim(), variant);
     const skills = fs.readdirSync(path.join(root, 'skills'));
-    assert.equal(skills.length, 11);
+    assert.equal(skills.length, 12);
     assert.ok(skills.includes('eval-create'));
+    assert.ok(skills.includes('interfectio-commentarum'));
+    const rubric = 'prompts/agents/haruspex-commentorum.txt';
+    assert.equal(read(path.join(root, 'library', rubric)), read(path.join(repo, rubric)));
+    const workflow = read(path.join(root, 'library/skills/interfectio-commentarum/SKILL.md'));
+    assert.ok(workflow.includes('../../' + rubric));
     for (const name of skills) {
       const file = path.join(root, 'skills', name, 'SKILL.md');
       assert.ok(read(file).includes('name: ' + name + '\n'));
@@ -50,6 +55,22 @@ for (const variant of ['monolith', 'conductor']) {
     assert.match(read(path.join(root, 'guidance.md')), new RegExp(variant));
     assert.throws(() => buildCodex(dir, variant), /EEXIST/);
     assert.throws(() => buildCodex(dir, 'unknown'), /Invalid variant/);
+  });
+
+  test('each ordinary prompt loads the scoped comment pass for ' + variant, t => {
+    const { home, cwd, env } = fixture(t);
+    const root = buildCodex(path.join(home, 'output'), variant);
+    const file = path.join(cwd, 'existing.ts');
+    fs.writeFileSync(file, '// previously here');
+    const playbook = read(path.join(root, 'library/codex-comments.md')).trim();
+    assert.match(playbook, /interfectio-commentarum automatically/);
+    assert.match(playbook, /only comments you add or change/);
+    for (const prompt of ['Add a function', 'Explain its output']) {
+      const input = JSON.stringify({ hook_event_name:'UserPromptSubmit', session_id:'thread-1', cwd, prompt });
+      const result = execFileSync(process.execPath, [path.join(root, 'hooks/adapter.mjs')], { cwd, env, input });
+      assert.equal(JSON.parse(result).hookSpecificOutput.additionalContext, fs.realpathSync(path.join(root, 'library/codex-comments.md')) + '\n' + playbook);
+      assert.equal(read(file), '// previously here');
+    }
   });
 }
 
@@ -79,7 +100,9 @@ test('Codex runs shared guards, scopes goals and never sends content to KPI logs
   run(cli, 'goal', 'set', 'private goal');
   run(cli, 'autonomy', 'on');
   assert.match(call('UserPromptSubmit').hookSpecificOutput.additionalContext, /AUTONOMOUS MODE ON/);
-  assert.deepEqual(call('UserPromptSubmit', { session_id:'different-thread' }), {});
+  const other = call('UserPromptSubmit', { session_id:'different-thread' }).hookSpecificOutput.additionalContext;
+  assert.match(other, /interfectio-commentarum/);
+  assert.doesNotMatch(other, /AUTONOMOUS MODE ON|private goal/);
   assert.deepEqual(call('Stop', { session_id:'different-thread' }), {});
   run(cli, 'autonomy', 'off');
   fs.writeFileSync(path.join(cwd,'.claude/agent-harness.json'), '{"verificationPolicy":"ci-first"}');
@@ -126,8 +149,9 @@ async function checkDiscovery(cwd, env) {
     assert.equal(hooks.length, 7);
     assert.ok(hooks.every(h => h.trustStatus === 'untrusted'));
     const enabled = responses.get(3).skills.filter(s => s.name.startsWith('fmflurry-harness:') && s.enabled);
-    assert.equal(enabled.length, 11);
+    assert.equal(enabled.length, 12);
     assert.ok(enabled.some(s => s.name === 'fmflurry-harness:eval-create'));
+    assert.ok(enabled.some(s => s.name === 'fmflurry-harness:interfectio-commentarum'));
   } finally { server.kill(); }
 }
 

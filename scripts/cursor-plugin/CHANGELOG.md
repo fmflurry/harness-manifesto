@@ -2,6 +2,10 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.7.5] - 2026-12-16
+
+- Load Interfectio Commentarum on every Codex turn in both variants and bundle the Haruspex rubric for scoped cleanup.
+
 ## [0.7.4] - 2026-12-14
 
 - Draft review exercises from decisions, skills, reviews or changes and require human review before adding a key to the suite.

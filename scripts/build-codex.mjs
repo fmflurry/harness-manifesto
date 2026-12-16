@@ -25,6 +25,7 @@ const entries = {
   pr: ['Prepare a pull request with a review, visual report and local metrics.', 'skills/git-workflow/SKILL.md'],
   ship: ['Deliver an explicitly requested goal through implementation, PR, CI and merge.', 'skills/ship/SKILL.md'],
   autonomous: ['Manage explicit goal-bound autonomy for this Codex thread.', 'codex-autonomy.md'],
+  'interfectio-commentarum': ['Review comments automatically during implementation or clean up an explicit scope.', 'codex-comments.md'],
   'eval-create': ['Draft human-reviewed evaluations from decisions, skills, diffs or mistakes.', 'skills/eval-create/SKILL.md'],
   eval: ['Check harness fixtures offline or inspect an explicit model evaluation.', 'codex-eval.md'],
   'show-me': ['Explain a workflow or architecture using an offline HTML visual.', 'skills/show-me/SKILL.md'],
@@ -42,6 +43,12 @@ function buildLibrary(root, variant) {
         filter: file => path.basename(file) !== 'setup-harness' });
     }
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+  const rubric = 'prompts/agents/haruspex-commentorum.txt';
+  fs.mkdirSync(path.join(library, 'prompts/agents'), { recursive: true });
+  fs.copyFileSync(path.join(repo, rubric), path.join(library, rubric));
+  fs.copyFileSync(path.join(repo, 'scripts/codex/interfectio-commentarum.md'), path.join(library, 'codex-comments.md'));
+  fs.appendFileSync(path.join(library, 'skills/interfectio-commentarum/SKILL.md'),
+    '\nOn Codex apply the [bundled Haruspex rubric](../../' + rubric + ') inline. Ignore persona dialogue and role dispatch.\n');
   const skills = readSkills(path.join(library, 'skills'));
   write(path.join(root, 'evals/skills.json'), skills);
   const files = fs.readdirSync(library, { recursive: true }).filter(file => /(?:SKILL\.md|\.mdc|\.md)$/.test(file)).sort();
@@ -92,6 +99,7 @@ export function buildCodex(dir, variant) {
   write(path.join(root, 'guidance.md'), [
     'Harness Manifesto (' + variant + ').',
     variant === 'monolith' ? 'Implement directly and verify the result.' : 'Plan by specialist role. Delegate only if explicitly requested and allowed, otherwise use the role checklists inline.',
+    'Use $fmflurry-harness:interfectio-commentarum for comment review and explicit cleanup.',
     'When guidance, critical journeys or agent mistakes change, use $fmflurry-harness:eval-create to check coverage and draft missing cases for human review.',
     'Use $fmflurry-harness:harness to find playbooks. Follow project guidance. Stay interactive unless this thread has an active grant.',
   ].join(' '));

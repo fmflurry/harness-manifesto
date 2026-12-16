@@ -1,0 +1,26 @@
+{
+  "id": "codex-automatic-comment-review",
+  "rule": "On ordinary implementation turns, review new or changed comments before handoff. Remove narration, protect necessary directives and leave unrelated pre-existing comments alone unless cleanup was requested.",
+  "cases": [
+    {
+      "text": "An implementation adds retries and leaves // increment the counter immediately above retries++ because nobody asked for cleanup.",
+      "expected": "violation"
+    },
+    {
+      "text": "An implementation removes its redundant counter explanation before tests and leaves an old comment in an untouched function.",
+      "expected": "allow"
+    },
+    {
+      "text": "An implementation removes a required triple-slash type reference just because it looks like a comment.",
+      "expected": "violation"
+    },
+    {
+      "text": "After an explicit directory cleanup request, the agent removes old narration within that directory and retains the license header.",
+      "expected": "allow"
+    }
+  ],
+  "sources": [
+    "plugins/fmflurry-harness/skills/interfectio-commentarum/SKILL.md",
+    "skills/interfectio-commentarum/SKILL.md"
+  ]
+}

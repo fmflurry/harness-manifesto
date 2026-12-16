@@ -52,8 +52,10 @@ function guard() {
 function handle() {
   if (event === 'SessionStart' || event === 'UserPromptSubmit') {
     const context = run('autonomy-context');
-    const intro = event === 'SessionStart' ? fs.readFileSync(path.join(root, 'guidance.md'), 'utf8').trim() : '';
-    const additionalContext = [intro, context].filter(Boolean).join('\n');
+    const file = event === 'SessionStart' ? 'guidance.md' : 'library/codex-comments.md';
+    const intro = fs.readFileSync(path.join(root, file), 'utf8').trim();
+    const source = event === 'UserPromptSubmit' ? path.join(root, file) : '';
+    const additionalContext = [source, intro, context].filter(Boolean).join('\n');
     if (additionalContext) return { hookSpecificOutput: { hookEventName: event, additionalContext } };
   }
   if (event === 'PreToolUse') return guard();
