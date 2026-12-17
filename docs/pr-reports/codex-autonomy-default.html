@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness Manifesto · Autonomy defaults</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#faf6ee;color:#2d342e;font:17px/1.48 system-ui;max-width:1180px;padding:3.5vw}header{border-top:4px solid #944728;padding-top:18px}small,b{font:bold 13px ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.6px;color:#8e4226}h1,h2{font:normal clamp(38px,5vw,62px)/1.07 Georgia,serif;letter-spacing:-.03em;margin:19px 0 12px}h2{font-size:30px;margin:12px 0}p{margin:8px 0 16px}.flow,.notes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:22px;margin:30px 0}article{padding:24px;border:1px solid #ddd6c9;border-radius:16px;background:#fffdf8;position:relative}article+article:before{content:'→';position:absolute;left:-23px;top:44%;font-size:22px}article:last-child{background:#e2ede3;border-color:#c3d6c6}strong{color:#245842}code{font:15px ui-monospace,monospace;overflow-wrap:anywhere}footer{border-block:1px solid #d5caba;padding:16px 0}.notes{grid-template-columns:1fr 1fr;gap:44px;margin-bottom:12px}section p,article p{font-size:16px}.lead{max-width:870px;font-size:20px}@media(max-width:850px){.flow,.notes{grid-template-columns:1fr;gap:25px}article+article:before{content:'↓';top:-30px;left:45%}body{padding:22px}}
+</style>
+<body><header><small>Harness Manifesto &nbsp; / &nbsp; 0.8.0 &nbsp; / &nbsp; Autonomy</small>
+<h1>Choose once for future goals</h1>
+<p class="lead">Previously, starting each goal required a separate opt-in for autonomous work. A personal preference now covers Claude Code, Codex, Cursor, OpenCode and Mistral Vibe.</p></header>
+<div class="flow">
+<article><b>01 &nbsp; Preference</b><h2>Off by default</h2><code>/autonomous default on</code><p>Save the choice in the user’s home directory. Changing it only affects future goals.</p></article>
+<article><b>02 &nbsp; New goal</b><h2>Check identity</h2><code>ship-init · goal set</code><p>Require a named branch and a session identity. An absent identity leaves the goal interactive.</p></article>
+<article><b>03 &nbsp; Active grant</b><h2>Up to four hours</h2><code>/autonomous off</code><p>Revoke for this goal only. Adding criteria preserves the original deadline and respects revocation.</p></article>
+</div>
+<footer><strong>Local verification</strong> &nbsp; 410 Node tests passed · 2 platform-specific skips · 2,842 shell checks passed · Strict TypeScript passed</footer>
+<div class="notes"><section><b>Implementation</b><p><code>autonomy-default.sh</code> reads the user setting. <code>lib.sh</code> creates the same scoped grant for manual and automatic activation. The client adapters supply the session identity.</p></section>
+<section><b>Risk and recovery</b><p>The preference spans all projects on this account. Use <code>/autonomous default off</code> to disable it. Vibe uses its session scratchpad and lacks the other clients’ Git and Stop hooks. Existing PR merge gates still apply.</p></section></div>
+
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/settings-opencode  codex/autonomy-default  pr n/a. Status: complete.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">5m14s</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">2s (gaps over 5m excluded)</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">cursor 1, claude 0, opencode 0, agy 0, codex 0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr></table>
+<p style="margin:10px 0 0">Tools: Bash 4</p>
+<p style="margin:4px 0 0">Skills: none</p>
+<p style="margin:4px 0 0">Agents: main 0, generalPurpose 4</p>
+<p style="margin:4px 0 0">Failure tools: none. Durations: n/a.</p>
+</section>
+</body></html>
