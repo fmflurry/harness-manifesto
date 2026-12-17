@@ -60,6 +60,18 @@ test('build has no command duplicating a skill and no Cursor-only content', () =
     return result.stdout.trim();
   };
   assert.equal(spawnSync('git', ['init', '-q', '-b', 'feat/vibe'], { cwd:home, env }).status, 0);
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: home, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'init', '--allow-empty');
+  git('remote', 'add', 'origin', '.');
+  git('update-ref', 'refs/remotes/origin/master', 'HEAD');
+  call(pad, 'cop-gate', 'eol', '--base', 'master');
+  call(pad, 'cop-gate', 'mark', '--verdict', 'approve', '--base', 'master');
+  call(pad, 'memory-lint');
+  fs.writeFileSync(path.join(home, 'body.md'), '## Visual report\n\n- [x] Skip: version bump. Reason: version bump only here\n');
+  call(pad, 'pr-report-check', '--body-file', 'body.md');
   call(pad, 'autonomy', 'default', 'on');
   call(pad, 'goal', 'set', 'Vibe goal');
   assert.equal(call(pad, 'autonomy', 'status'), 'autonomy: on');

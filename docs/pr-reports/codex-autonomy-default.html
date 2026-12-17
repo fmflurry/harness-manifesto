@@ -13,9 +13,9 @@
 <article><b>03 &nbsp; Active grant</b><h2>Up to four hours</h2><code>/autonomous off</code><p>Revoke for this goal only. Adding criteria preserves the original deadline and respects revocation.</p></article>
 </div>
 <footer><strong>Local verification</strong> &nbsp; 410 Node tests passed · 2 platform-specific skips · 2,842 shell checks passed · Strict TypeScript passed</footer>
-<div class="notes"><section><b>Implementation</b><p><code>autonomy-default.sh</code> reads the user setting. <code>lib.sh</code> creates the same scoped grant for manual and automatic activation. The client adapters supply the session identity.</p></section>
+<div class="notes"><section><b>Implementation</b><p><code>autonomy-default.sh</code> reads the user setting. <code>lib.sh</code> creates the same scoped grant for manual and automatic activation. The Vibe bundle includes the review, provenance and report checks so it works without Claude Code.</p></section>
 <section><b>Risk and recovery</b><p>The preference spans all projects on this account. Use <code>/autonomous default off</code> to disable it. Vibe uses its session scratchpad and lacks the other clients’ Git and Stop hooks. Existing PR merge gates still apply.</p></section></div>
-
+<p style="font-size:14px;color:#625b4b">The metrics below cover the events captured by local tooling only. The repository name reflects the local Git remote.</p>
 <section id="kpi-metrics" style="margin-top:28px">
 <h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
 <p style="margin:0 0 10px;color:#57534e">fmflurry/settings-opencode  codex/autonomy-default  pr n/a. Status: complete.</p>

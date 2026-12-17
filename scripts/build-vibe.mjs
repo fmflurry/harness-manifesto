@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { splitFrontmatter, unquote } from './cursor-plugin/lib.mjs';
+import { readSkills } from './agent-harness/eval-run.mjs';
 import { normalizeVariant } from './cursor-plugin/variant.mjs';
 
 const repoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -101,12 +102,24 @@ function build({ variant, out, basePrompt }) {
       fs.cpSync(path.join(src, 'skills', name), path.join(out, 'skills', name), { recursive: true });
     }
 
-    const bin = path.join(out, 'skills/autonomous/scripts');
+    const bundle = path.join(out, 'skills/autonomous');
+    const bin = path.join(bundle, 'scripts');
     const cli = path.join(repoDir, 'scripts/agent-harness');
     for (const file of fs.readdirSync(cli).filter(f => /\.(sh|mjs)$/.test(f))) {
       write(bin, 'agent-harness/' + file, read(path.join(cli, file)));
     }
     write(bin, 'agent-harness/.installed', '');
+    // Preserve the CLI's relative lookup paths without registering any host hooks.
+    for (const hook of ['cop-review-gate', 'pr-visual-report', 'memory-lint', 'goal-state', 'kpi-emit']) {
+      const file = '.claude/hooks/' + hook + '.sh';
+      fs.cpSync(path.join(repoDir, file), path.join(bundle, file));
+    }
+    fs.cpSync(path.join(repoDir, 'skills/show-me/scripts/screenshot.sh'),
+      path.join(bundle, '.claude/skills/show-me/scripts/screenshot.sh'));
+    for (const dir of ['fixtures', 'tasks']) {
+      fs.cpSync(path.join(repoDir, 'evals', dir), path.join(bundle, 'evals', dir), { recursive: true });
+    }
+    write(bundle, 'evals/skills.json', JSON.stringify(readSkills(path.join(repoDir, 'skills'))));
     fs.copyFileSync(path.join(repoDir, 'scripts/vibe-agent-harness'), path.join(bin, 'vibe-agent-harness'));
     fs.chmodSync(path.join(bin, 'vibe-agent-harness'), 0o755);
 
