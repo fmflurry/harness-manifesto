@@ -97,7 +97,11 @@ test('Codex runs shared guards, scopes goals and never sends content to KPI logs
   assert.equal(run(cli, 'autonomy','status'), 'autonomy: off');
   assert.deepEqual(call('Stop'), {});
   assert.match(call('SessionStart').hookSpecificOutput.additionalContext, /conductor/);
+  run(cli, 'autonomy', 'default', 'on');
   run(cli, 'goal', 'set', 'private goal');
+  assert.equal(run(cli, 'autonomy', 'status'), 'autonomy: on');
+  run(cli, 'autonomy', 'off');
+  assert.equal(run(cli, 'autonomy', 'status'), 'autonomy: off');
   run(cli, 'autonomy', 'on');
   assert.match(call('UserPromptSubmit').hookSpecificOutput.additionalContext, /AUTONOMOUS MODE ON/);
   const other = call('UserPromptSubmit', { session_id:'different-thread' }).hookSpecificOutput.additionalContext;

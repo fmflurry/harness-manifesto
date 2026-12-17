@@ -51,8 +51,8 @@ by this stage.
 
 ## 2. Set the goal
 
-Skip `goal set` if the active goal is already correct. Replacing it clears session adoption.
-Only the user may opt into autonomy after this step.
+Skip `goal set` if the active goal is already correct. A new goal uses the user's autonomy default.
+Check `agent-harness autonomy status` in its worktree. Never change the default while shipping.
 
 ```bash
 agent-harness goal set "<goal text>" \

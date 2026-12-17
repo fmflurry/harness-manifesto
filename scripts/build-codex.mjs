@@ -24,7 +24,7 @@ const entries = {
   'cop-review': ['Review a full branch diff before opening a PR and record the verdict.', 'commands/cop-review.md'],
   pr: ['Prepare a pull request with a review, visual report and local metrics.', 'skills/git-workflow/SKILL.md'],
   ship: ['Deliver an explicitly requested goal through implementation, PR, CI and merge.', 'skills/ship/SKILL.md'],
-  autonomous: ['Manage explicit goal-bound autonomy for this Codex thread.', 'codex-autonomy.md'],
+  autonomous: ['Manage goal-bound autonomy and the shared user default.', 'codex-autonomy.md'],
   'interfectio-commentarum': ['Review comments automatically during implementation or clean up an explicit scope.', 'codex-comments.md'],
   'eval-create': ['Draft human-reviewed evaluations from decisions, skills, diffs or mistakes.', 'skills/eval-create/SKILL.md'],
   eval: ['Check harness fixtures offline or inspect an explicit model evaluation.', 'codex-eval.md'],
@@ -56,7 +56,9 @@ function buildLibrary(root, variant) {
     files.map(file => '- ' + file).join('\n'));
   write(path.join(library, 'codex-autonomy.md'), [
     'Use the bundled CLI. Start with autonomy status. Never infer consent from a ship or PR request.',
-    'Only after explicit opt-in, with trusted plugin hooks and a CODEX_THREAD_ID, set the requested goal on its branch with goal set "<goal>", then run autonomy on.',
+    'Use autonomy default status to inspect the shared preference. Run autonomy default on or off only at the user’s explicit request.',
+    'With trusted plugin hooks and a CODEX_THREAD_ID, ship-init and goal set apply that preference to new goals. Check autonomy status in the goal worktree.',
+    'Use autonomy on only on explicit request for the active goal. Never recreate a goal to renew a grant.',
     'Use autonomy off to revoke. The grant expires in four hours. Missing identity or hooks means stay interactive.',
     'Keep Codex approvals and sandbox limits. Never change trust or permissions on behalf of this workflow.',
   ].join('\n'));
@@ -74,7 +76,7 @@ function buildLibrary(root, variant) {
       'Use ../../bin/agent-harness for every agent-harness invocation, keeping the project as the working directory.',
       'Map slash commands to ../../library/commands and skill references to ../../library/skills. Substitute the current request for $ARGUMENTS.',
       'Use Codex tools and repository guidance. Ignore Cursor-specific models, routing syntax, paths and tool names.',
-      'Roles are checklists. Delegate only when permitted and explicitly requested. Never implicitly enable autonomy or merge.',
+      'Roles are checklists. Delegate only when permitted and explicitly requested. Respect the user’s autonomy preference for new goals. Never change it implicitly. Merge only as authorized by the user and the ship gates.',
     ].join('\n'));
   }
   fs.cpSync(path.join(library, 'skills/show-me/scripts'), path.join(root, 'skills/show-me/scripts'), { recursive: true });

@@ -37,10 +37,14 @@ case "$cmd" in
     else
       branch="$GS_BRANCH"
     fi
-    jq -n --arg goal "$goal" --arg branch "$branch" --arg slug "${keep_slug:-$(reg_slug "$branch")}" --argjson pr "$keep_pr" \
+    # shellcheck source=scripts/agent-harness/autonomy-default.sh
+    . "$HARNESS_DIR/autonomy-default.sh"
+    grant="$(new_goal_autonomy "$goal")"
+    jq -n --argjson grant "$grant" --arg goal "$goal" --arg branch "$branch" --arg slug "${keep_slug:-$(reg_slug "$branch")}" --argjson pr "$keep_pr" \
       --arg started "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       '{goal:$goal, criteria:$ARGS.positional, branch:$branch, slug:$slug, pr:$pr, head_sha:"", started_at:$started,
-        fix_iterations:0, max_fix_iterations:10, last_fingerprint:"", reviews:{}, stop_blocks:0, total_blocks:0, status:"active", reason:"", backup_branches:[]}' \
+        fix_iterations:0, max_fix_iterations:10, last_fingerprint:"", reviews:{}, stop_blocks:0, total_blocks:0, status:"active", reason:"", backup_branches:[]}
+        | if $grant then .autonomy = $grant else . end' \
       --args "$@" >"$GOAL_FILE"
     ;;
   pr)

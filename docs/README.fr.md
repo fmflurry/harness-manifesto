@@ -936,14 +936,21 @@ Le cycle de vie des deux variantes est [Comment une demande avance](#request-flo
 
 ### Mode autonome
 
-Créez un objectif avec `/ship <objectif>` ou `agent-harness goal set "<objectif>"` sur sa branche.
-Dans le worktree de cet objectif, lancez ensuite `/autonomous on`. L’autorisation vaut quatre heures
-pour cette session, ce dépôt, ce worktree et cette branche. Le CLI utilise `HARNESS_SESSION_ID` ou
-`OPENCODE_SESSION_ID` fourni par l’hôte. Sans cet identifiant, restez en mode interactif.
-Vérifiez avec `agent-harness autonomy status` et désactivez avec `/autonomous off`.
-Un remplacement, une escalade ou la fin de l’objectif annule l’autorisation. Le harnais ignore les anciens
-fichiers d’activation partagés. Une fusion autonome exige la PR et la branche de l’objectif.
-Une fusion interactive exige l’accord de l’utilisateur et `--confirmed`.
+Utilisez `/autonomous default on` pour activer l’autonomie sur les nouveaux objectifs,
+`/autonomous default off` pour revenir au mode interactif et `/autonomous default status` pour lire le réglage.
+La commande équivalente est `agent-harness autonomy default on|off|status`. Cette préférence, désactivée
+à l’installation, est enregistrée dans `~/.agent-harness/autonomy-default`. Elle s’applique à tous les
+projets et clients du même compte local.
+
+Créez un objectif avec `/ship <objectif>` ou `agent-harness goal set "<objectif>"`. Dans son worktree,
+`agent-harness autonomy status` indique le mode **de cet objectif**. Utilisez `/autonomous on` ou
+`/autonomous off` pour le modifier. Changer la préférence laisse les objectifs existants intacts.
+L’autorisation vaut quatre heures au maximum pour une session, un dépôt, un worktree et une branche.
+Reprendre le travail ou ajouter des critères ne la renouvelle pas. Claude Code, OpenCode, Codex et Cursor
+utilisent l’identifiant de session de l’hôte. Le CLI fourni avec Mistral Vibe utilise le répertoire
+temporaire propre à sa session. Vibe n’exécute pas les hooks Git et Stop des autres clients.
+Sans identité, le mode reste interactif. Une fusion autonome exige la PR et la branche de l’objectif
+ainsi que la réussite des contrôles. Une fusion interactive exige l’accord de l’utilisateur et `--confirmed`.
 
 **Vérification du projet.** `agent-harness verification-policy` renvoie `local` par défaut.
 Pour réserver les suites lourdes à l’IC, ajoutez `"verificationPolicy": "ci-first"` dans
@@ -1047,6 +1054,7 @@ la branche et le registre (`skills/ship/SKILL.md`, Blocked path).
 - Jamais retirer un goal bloqué ou escaladé.
 
 ```bash
+agent-harness autonomy default on|off|status
 agent-harness autonomy on|off|status     # autorisation pour la session et son objectif (4 h)
 /ship <goal>                             # clarifier, implémenter, PR, revue, CI, fusion
 agent-harness ship-merge <pr> [--method squash|rebase|merge]  # seul chemin de fusion ; ajouter --confirmed en mode interactif
@@ -1462,14 +1470,21 @@ Le parcours des deux variantes est [Comment une demande avance](#parcours-fr). L
 
 ### Mode autonome
 
-Créez un objectif avec `/ship <objectif>` ou `agent-harness goal set "<objectif>"` sur sa branche.
-Dans le worktree de cet objectif, lancez ensuite `/autonomous on`. L’autorisation vaut quatre heures
-pour cette session, ce dépôt, ce worktree et cette branche. Le CLI utilise `HARNESS_SESSION_ID` ou
-`OPENCODE_SESSION_ID` fourni par l’hôte. Sans cet identifiant, restez en mode interactif.
-Vérifiez avec `agent-harness autonomy status` et désactivez avec `/autonomous off`.
-Un remplacement, une escalade ou la fin de l’objectif annule l’autorisation. Le harnais ignore les anciens
-fichiers d’activation partagés. Une fusion autonome exige la PR et la branche de l’objectif.
-Une fusion interactive exige l’accord de l’utilisateur et `--confirmed`.
+Utilisez `/autonomous default on` pour activer l’autonomie sur les nouveaux objectifs,
+`/autonomous default off` pour revenir au mode interactif et `/autonomous default status` pour lire le réglage.
+La commande équivalente est `agent-harness autonomy default on|off|status`. Cette préférence, désactivée
+à l’installation, est enregistrée dans `~/.agent-harness/autonomy-default`. Elle s’applique à tous les
+projets et clients du même compte local.
+
+Créez un objectif avec `/ship <objectif>` ou `agent-harness goal set "<objectif>"`. Dans son worktree,
+`agent-harness autonomy status` indique le mode **de cet objectif**. Utilisez `/autonomous on` ou
+`/autonomous off` pour le modifier. Changer la préférence laisse les objectifs existants intacts.
+L’autorisation vaut quatre heures au maximum pour une session, un dépôt, un worktree et une branche.
+Reprendre le travail ou ajouter des critères ne la renouvelle pas. Claude Code, OpenCode, Codex et Cursor
+utilisent l’identifiant de session de l’hôte. Le CLI fourni avec Mistral Vibe utilise le répertoire
+temporaire propre à sa session. Vibe n’exécute pas les hooks Git et Stop des autres clients.
+Sans identité, le mode reste interactif. Une fusion autonome exige la PR et la branche de l’objectif
+ainsi que la réussite des contrôles. Une fusion interactive exige l’accord de l’utilisateur et `--confirmed`.
 
 **Vérification du projet.** `agent-harness verification-policy` renvoie `local` par défaut.
 Pour réserver les suites lourdes à l’IC, ajoutez `"verificationPolicy": "ci-first"` dans
@@ -1514,6 +1529,7 @@ Le run est une boucle, tenue par `skills/ship/SKILL.md` : implémenter, vérifie
 - Jamais retirer un goal bloqué ou escaladé.
 
 ```bash
+agent-harness autonomy default on|off|status
 agent-harness autonomy on|off|status     # autorisation pour la session et son objectif (4 h)
 /ship <goal>                             # clarifier, implémenter, PR, revue, CI, fusion
 agent-harness ship-merge <pr> [--method squash|rebase|merge]  # seul chemin de fusion; ajouter --confirmed en mode interactif

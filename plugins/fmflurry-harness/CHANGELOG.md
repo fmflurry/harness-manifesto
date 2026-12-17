@@ -2,6 +2,10 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.8.0] - 2026-12-17
+
+- Share an optional per-user autonomy default across clients. Bind each new goal to its host session for at most four hours.
+
 ## [0.7.5] - 2026-12-16
 
 - Load Interfectio Commentarum on every Codex turn in both variants and bundle the Haruspex rubric for scoped cleanup.

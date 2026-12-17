@@ -213,3 +213,87 @@ test('a session in a linked worktree never adopts the main checkout or its sibli
   assert.match(hook('autonomy-context'), /Check this change/);
   assert.equal(run(path.join(hooks, 'autonomy-context.sh'), [], { ...input, session_id: 'other' }), '');
 });
+
+test('the user default adopts new goals once, without affecting previous goals or renewing them', t => {
+  const { cwd, cmd, hook, setGoal, run } = setup(t);
+  fs.writeFileSync(path.join(cwd, '.claude/agent-harness.json'), '{"autonomy":"on"}');
+  const pref = (...args) => cmd('autonomy', 'default', ...args);
+  assert.equal(pref(), 'autonomy default: off');
+  const file = setGoal();
+  assert.equal(pref('on'), 'autonomy default: on');
+  assert.equal(cmd('autonomy', 'status'), 'autonomy: off');
+  cmd('goal', 'set', 'New goal');
+  const grant = JSON.parse(read(file)).autonomy;
+  assert.equal(grant.session, sid);
+  assert.ok(Math.abs(grant.expires - Date.now() / 1000 - 14400) < 10);
+  assert.match(hook('autonomy-context'), /New goal/);
+  assert.match(hook('autonomy-git-guard', sid, 'echo on > ~/.agent-harness/autonomy-default'), /"deny"/);
+  assert.equal(hook('autonomy-git-guard', sid, 'agent-harness autonomy default off'), '');
+  interactive(hook, 'other');
+  assert.equal(run(cli, ['autonomy', 'status'], {}, { HARNESS_SESSION_ID: 'other' }), 'autonomy: off');
+  const goal = JSON.parse(read(file));
+  goal.autonomy.expires -= 120;
+  fs.writeFileSync(file, JSON.stringify(goal));
+  cmd('goal', 'set', 'New goal', 'extra criterion');
+  assert.deepEqual(JSON.parse(read(file)).autonomy, goal.autonomy);
+  cmd('autonomy', 'off');
+  cmd('goal', 'set', 'New goal');
+  interactive(hook);
+  assert.equal(pref('status'), 'autonomy default: on');
+  cmd('goal', 'set', 'Another goal');
+  const expired = JSON.parse(read(file));
+  expired.autonomy.expires = 1;
+  fs.writeFileSync(file, JSON.stringify(expired));
+  cmd('goal', 'set', 'Another goal');
+  interactive(hook);
+  cmd('goal', 'set', 'Fresh goal');
+  assert.equal(pref('off'), 'autonomy default: off');
+  cmd('goal', 'set', 'Fresh goal', 'final criterion');
+  assert.equal(cmd('autonomy', 'status'), 'autonomy: on');
+  setGoal();
+  interactive(hook);
+});
+
+test('missing identity, malformed preferences and symlinks fail closed', t => {
+  const { cmd, run, cwd, env, hook, setGoal, state } = setup(t);
+  const preference = path.join(cwd, '.agent-harness/autonomy-default');
+  const attempt = (...args) => spawnSync('bash', [portable(cli), 'autonomy', 'default', ...args], { cwd, env });
+  assert.equal(attempt('yes').status, 2);
+  assert.equal(attempt('on', 'off').status, 2);
+  cmd('autonomy', 'default', 'on');
+  for (const id of ['', 'bad id']) {
+    run(cli, ['goal', 'set', 'Missing ' + id], {}, { HARNESS_SESSION_ID:id, OPENCODE_SESSION_ID:'', CURSOR_CONVERSATION_ID:'', CURSOR_SESSION_ID:'' });
+    const dir = path.join(state, 'goals');
+    assert.equal(JSON.parse(read(path.join(dir, fs.readdirSync(dir)[0]))).autonomy, undefined);
+    interactive(hook);
+  }
+  fs.writeFileSync(preference, 'on\noff\n');
+  assert.equal(cmd('autonomy', 'default'), 'autonomy default: off');
+  setGoal();
+  interactive(hook);
+  if (process.platform !== 'win32') {
+    fs.writeFileSync(preference, 'on\n');
+    fs.chmodSync(preference, 0o666);
+    assert.equal(cmd('autonomy', 'default'), 'autonomy default: off');
+    fs.unlinkSync(preference);
+    const target = path.join(cwd, 'untrusted');
+    fs.writeFileSync(target, 'on\n');
+    fs.symlinkSync(target, preference);
+    assert.equal(cmd('autonomy', 'default'), 'autonomy default: off');
+    assert.notEqual(attempt('off').status, 0);
+    assert.equal(read(target), 'on\n');
+  }
+});
+
+test('Cursor and OpenCode bind the shared default to the host session', t => {
+  const { cmd, run, hook } = setup(t);
+  cmd('autonomy', 'default', 'on');
+  for (const host of [{ CURSOR_CONVERSATION_ID:'cursor-1' }, { CURSOR_SESSION_ID:'cursor-2' }, { OPENCODE_SESSION_ID:'opencode-1' }]) {
+    const id = Object.values(host)[0];
+    const env = { HARNESS_SESSION_ID:'', OPENCODE_SESSION_ID:'', CURSOR_CONVERSATION_ID:'', CURSOR_SESSION_ID:'', ...host };
+    run(cli, ['goal', 'set', id], {}, env);
+    assert.equal(run(cli, ['autonomy', 'status'], {}, env), 'autonomy: on');
+    assert.match(hook('autonomy-context', id), /AUTONOMOUS MODE ON/);
+    interactive(hook);
+  }
+});
