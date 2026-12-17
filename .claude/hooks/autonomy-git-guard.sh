@@ -63,7 +63,7 @@ GG_HUGE='
 BEGIN {
   RS = "\034"
   word = "git|gh|rm|mv|cp|ln|tee|sed|dd|perl|python|node|ruby|rsync|find|trash|truncate|touch|install|sponge|direnv|orca|ship-init|ship-merge|worktree|teardown|agent-harness|cleanup|prune-backups|prune-branches|xargs|pushd|popd"
-  prot = "\\.claude/|\\.github/|\\.opencode/|\\.git/agent-harness/|\\.agent-harness/goals-foreign|goal\\.json|autonomy\\.on|opencode\\.jsonc|AGENTS\\.md|CLAUDE\\.md|agents\\.md|claude\\.md|\\.envrc|tools/agent-harness/|tools/ci/|rmtree|rm_rf|rmSync|remove_tree|rmdir"
+  prot = "\\.claude/|\\.github/|\\.opencode/|\\.git/agent-harness/|\\.agent-harness/(goals-foreign|autonomy-default)|goal\\.json|autonomy\\.on|opencode\\.jsonc|AGENTS\\.md|CLAUDE\\.md|agents\\.md|claude\\.md|\\.envrc|tools/agent-harness/|tools/ci/|rmtree|rm_rf|rmSync|remove_tree|rmdir"
 }
 function outside_bad(t) {
   return t ~ word || t ~ prot || index(t, "<") || index(t, ">") || index(t, "$") || index(t, "{") || index(t, "`") || index(t, "\\")
@@ -182,7 +182,7 @@ alts="$(cfg '(.protectedPaths // []) | map(ltrimstr("^")) | join("|")')"
 alts="${alts:-$DEFAULT_ALTS}"
 ALTS_DEFAULT=0
 [ "$alts" = "$DEFAULT_ALTS" ] && ALTS_DEFAULT=1
-AUTONOMY_FLAG='\.claude/state/(autonomy\.on|goal\.json)|\.git/agent-harness/|\.agent-harness/goals-foreign'
+AUTONOMY_FLAG='\.claude/state/(autonomy\.on|goal\.json)|\.git/agent-harness/|\.agent-harness/(goals-foreign|autonomy-default)'
 TOKEN_RE="(^|/)(${alts})|${AUTONOMY_FLAG}"
 if [ "$WIN" = 1 ]; then lc "$TOKEN_RE"; TOKEN_RE="$LCV"; fi
 LOOSE_RE="$(sed -E 's/\$(\||$)/\1/g' <<<"$alts")|${AUTONOMY_FLAG}"
@@ -1547,7 +1547,7 @@ function maybe_prot(t) {
   return index(t, ".github/") || index(t, ".claude/") || index(t, ".opencode/") || index(t, "tools/agent-harness/") \
     || index(t, "tools/ci/") || index(tolower(t), "goal.json") || index(tolower(t), "autonomy.on") || index(t, "opencode.jsonc") || index(t, "agents.md") || index(t, "claude.md") \
     || index(t, "AGENTS.md") || index(t, "CLAUDE.md") || index(t, ".envrc") || index(t, ".git/agent-harness/") \
-    || index(t, ".agent-harness/goals-foreign")
+    || index(t, ".agent-harness/goals-foreign") || index(t, ".agent-harness/autonomy-default")
 }
 function segkeep(s,   t, k, b, i, a, n, ps) {
   sub(/^[ \t\r\f\v({]+/, "", s)
@@ -1930,7 +1930,7 @@ fi
 if [[ "$cmd" == *\"* || "$cmd" == *\'* ]]; then
   GG_SQUASH='
 function note_needles(s) {
-  if (index(s, ".claude/") || index(s, ".github/") || index(s, ".opencode/") || index(s, "goal.json") || index(s, "autonomy.on") || index(s, "opencode.jsonc") || index(s, "AGENTS.md") || index(s, "CLAUDE.md") || index(s, "agents.md") || index(s, "claude.md") || index(s, ".envrc") || index(s, "tools/agent-harness/") || index(s, "tools/ci/")) qprot = 1
+  if (index(s, ".claude/") || index(s, ".github/") || index(s, ".opencode/") || index(s, "goal.json") || index(s, "autonomy.on") || index(s, ".agent-harness/autonomy-default") || index(s, "opencode.jsonc") || index(s, "AGENTS.md") || index(s, "CLAUDE.md") || index(s, "agents.md") || index(s, "claude.md") || index(s, ".envrc") || index(s, "tools/agent-harness/") || index(s, "tools/ci/")) qprot = 1
   if ((index(s, "rmtree") || index(s, "rm_rf") || index(s, "rmSync") || index(s, "remove_tree") || index(s, "rmdir")) && (index(s, "worktree") || index(s, "/orca/workspaces/"))) qpy = 1
 }
 function quote_marker(   m) {

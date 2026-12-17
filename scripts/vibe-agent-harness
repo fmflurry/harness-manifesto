@@ -1,0 +1,14 @@
+#!/bin/bash -p
+set -eu
+root="$(cd -P "$(dirname "$0")" && pwd -P)"
+# Vibe puts the unique scratchpad path in the main agent's system prompt.
+# Never reuse a parent client's session or search the machine for a scratchpad.
+unset CURSOR_CONVERSATION_ID HARNESS_SESSION_ID OPENCODE_SESSION_ID CURSOR_SESSION_ID CLAUDE_PROJECT_DIR
+pad="${1:-}"
+shift
+if [[ "$pad" == /* && "${pad##*/}" =~ ^vibe-scratchpad-[a-f0-9]{8}-[a-zA-Z0-9_-]+$ ]] &&
+   [ -d "$pad" ] && [ -O "$pad" ] && [ ! -L "$pad" ]; then
+  export HARNESS_SESSION_ID="${pad##*/}"
+fi
+export AGENT_HARNESS_TOOL=vibe
+exec /bin/bash -p "$root/agent-harness/agent-harness.sh" "$@"

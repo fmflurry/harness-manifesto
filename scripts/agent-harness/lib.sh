@@ -338,7 +338,15 @@ reg_mirror() {
   reg_update "$slug" "$@" || true
 }
 
-autonomy_on() { goal_is_autonomous "${HARNESS_SESSION_ID:-${OPENCODE_SESSION_ID:-}}"; }
+autonomy_session="${HARNESS_SESSION_ID:-${OPENCODE_SESSION_ID:-${CURSOR_CONVERSATION_ID:-${CURSOR_SESSION_ID:-}}}}"
+autonomy_grant() {
+  local scope
+  scope="$(goal_state_id)" || return 1
+  jq -nc --arg session "$autonomy_session" --arg scope "$scope" \
+    '{session:$session, scope:$scope, expires:((now|floor)+14400)}'
+}
+
+autonomy_on() { goal_is_autonomous "$autonomy_session"; }
 
 goal_get() { jq -r "$1" "$GOAL_FILE" 2>/dev/null; }
 

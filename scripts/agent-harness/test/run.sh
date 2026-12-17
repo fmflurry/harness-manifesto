@@ -2698,8 +2698,13 @@ lw_fixture() {
 
 # registry and ship-init
 lw_fixture git
+LH autonomy default on >/dev/null
 LH ship-init feat ui hud-theme --goal "build the hud" >"$FX/out" 2>"$FX/err"; rc=$?
 LT="$LROOT/main-wt/feat-ui-hud-theme"; LS=feat-ui-hud-theme
+LH autonomy default off >/dev/null
+check "ship-init adopts only the created worktree" test "$(LCWD="$LT" LH autonomy status)" = "autonomy: on"
+check "ship-init leaves main interactive" test "$(LH autonomy status)" = "autonomy: off"
+LCWD="$LT" LH autonomy off >/dev/null
 check "ship-init git: exits 0" test $rc -eq 0
 check "ship-init git: prints the path" test "$(cat "$FX/out")" = "$LT"
 check "ship-init git: sibling directory outside the repo" test "$(dirname "$LT")" = "$LM-wt"
@@ -3603,7 +3608,7 @@ check "the install wrapper records the .installed marker" grep -q 'write_harness
 check "install.sh installs the cli through the shared helper" grep -q 'install_agent_harness_tree' "$HERE/install.sh"
 check "install-cursor.sh installs the cli through the shared helper" grep -q 'install_agent_harness_tree' "$HERE/install-cursor.sh"
 check "the dispatcher launches children with bash -p" grep -q 'builtin exec /bin/bash -p' "$H/agent-harness.sh"
-check "every harness script has a #!/bin/bash -p shebang" test "$(head -qn1 "$H"/*.sh | grep -vc '^#!/bin/bash -p$')" = 0
+check "every harness script has a #!/bin/bash -p shebang" test "$(awk 'FNR == 1' "$H"/*.sh | grep -vc '^#!/bin/bash -p$')" = 0
 check "goal-state.sh hook copy matches the harness copy" cmp -s "$H/goal-state.sh" "$HOOKS/goal-state.sh"
 check "no harness script calls dirname before lib.sh" test "$(grep -c 'dirname "${BASH_SOURCE' "$H"/*.sh | awk -F: '{s+=$2} END {print s+0}')" = 0
 

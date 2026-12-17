@@ -108,9 +108,13 @@ goal_bind_file "$STATE_DIR"
 if [ -f "$GOAL_FILE" ] && [ "$(jq -r '.status // empty' "$GOAL_FILE" 2>/dev/null)" = active ]; then
   die "goal state for $branch at $path is already active"
 fi
-jq -n --arg goal "${goal:-$branch}" --arg branch "$branch" --arg slug "$slug" --argjson pr "$pr" --arg base "$base" \
+# shellcheck source=scripts/agent-harness/autonomy-default.sh
+. "$HARNESS_DIR/autonomy-default.sh"
+grant="$(new_goal_autonomy "${goal:-$branch}")"
+jq -n --argjson grant "$grant" --arg goal "${goal:-$branch}" --arg branch "$branch" --arg slug "$slug" --argjson pr "$pr" --arg base "$base" \
   '{goal:$goal, criteria:[], branch:$branch, slug:$slug, pr:$pr, base:$base, head_sha:"",
-    fix_iterations:0, max_fix_iterations:10, last_fingerprint:"", reviews:{}, stop_blocks:0, total_blocks:0, status:"active", reason:"", backup_branches:[]}' >"$GOAL_FILE"
+    fix_iterations:0, max_fix_iterations:10, last_fingerprint:"", reviews:{}, stop_blocks:0, total_blocks:0, status:"active", reason:"", backup_branches:[]}
+    | if $grant then .autonomy = $grant else . end' >"$GOAL_FILE"
 exclude_state_dir
 log="$(goal_decisions_path "$STATE_DIR")"
 mkdir -p "$(dirname "$log")"

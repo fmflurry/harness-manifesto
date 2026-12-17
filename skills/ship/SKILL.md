@@ -83,11 +83,12 @@ When the repo has an `.envrc` and `direnv` is installed, harness `gh` calls take
 | Mode | Session | Clarify | Merge |
 |---|---|---|---|
 | Interactive | off | Ask only when a material decision remains | Ask first, then run `agent-harness ship-merge <pr> --confirmed` |
-| Autonomous | on (`/autonomous on`) | Skipped. Assumptions are logged and pinned in the PR | `agent-harness ship-merge <pr>` for the bound PR |
+| Autonomous | on via the user default or `/autonomous on` | Log assumptions and pin them in the PR | `agent-harness ship-merge <pr>` for the bound PR |
 
-Run `agent-harness autonomy status` in the goal worktree. Only the user may invoke `/autonomous on`
-after the goal is set. Adoption expires in four hours. Replacing the goal clears it. Preserve an
-existing goal when resuming. Never enable or renew autonomy on behalf of the user.
+Check `agent-harness autonomy status` in the goal worktree after init, after setting a goal and on resume.
+The user's `/autonomous default on|off` preference applies to new goals only. It starts off.
+Never change it as part of shipping. Preserve the active goal when resuming.
+The grant expires in four hours. Never renew it automatically. Respect all host permission prompts.
 
 ## Stages
 

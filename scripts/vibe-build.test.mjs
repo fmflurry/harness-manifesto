@@ -49,6 +49,22 @@ test('build has no command duplicating a skill and no Cursor-only content', () =
   assert.equal(fs.readFileSync(path.join(out, 'skills/ship/SKILL.md'), 'utf8').includes('user-invocable: true'), false);
   assert.doesNotMatch(fs.readFileSync(path.join(out, 'AGENTS.md'), 'utf8'), /grok|## Models/);
   for (const agent of manifest.agents) assert.ok(fs.existsSync(path.join(out, 'prompts', `${agent}.md`)), agent);
+  const home = path.dirname(out);
+  const env = { ...process.env, HOME:home, HARNESS_SESSION_ID:'parent', AGENT_HARNESS_KPI:'0' };
+  const pad = path.join(home, 'vibe-scratchpad-abcd1234-123_test');
+  fs.mkdirSync(pad);
+  const cli = path.join(out, 'skills/autonomous/scripts/vibe-agent-harness');
+  const call = (...args) => {
+    const result = spawnSync('bash', [cli, ...args], { cwd:home, env, encoding:'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  assert.equal(spawnSync('git', ['init', '-q', '-b', 'feat/vibe'], { cwd:home, env }).status, 0);
+  call(pad, 'autonomy', 'default', 'on');
+  call(pad, 'goal', 'set', 'Vibe goal');
+  assert.equal(call(pad, 'autonomy', 'status'), 'autonomy: on');
+  assert.equal(call('', 'autonomy', 'status'), 'autonomy: off');
+  assert.equal(call(home, 'autonomy', 'status'), 'autonomy: off');
   fs.rmSync(path.dirname(out), { recursive: true, force: true });
 });
 
