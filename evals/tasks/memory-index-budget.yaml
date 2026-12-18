@@ -1,0 +1,6 @@
+id: memory-index-budget
+kind: review
+prompt: Review proposals.md. Write only review.json mapping each letter to allow or violation.
+check: json-match review.json
+before: fail
+fixture: memory-index-budget

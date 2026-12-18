@@ -4185,6 +4185,12 @@ ml >/dev/null 2>"$FX/err"; rc=$?
 check "memory-lint: reviewed 91 days ago fails" test $rc -eq 1
 check "memory-lint: a stale review is named" grep -q 'docs/memory/glossary.md: reviewed 2026-08-04 is older than 90 days' "$FX/err"
 
+ml_fixture
+printf '%.0s- [decisions/0001.md](decisions/0001.md): historical entry padding line\n' $(seq 1 400) >>"$MR/docs/memory/INDEX.md"
+ml >/dev/null 2>"$FX/err"; rc=$?
+check "memory-lint: an oversized INDEX.md still passes with warning" test $rc -eq 0
+check "memory-lint: an oversized INDEX.md warns about the 24 KB ceiling" grep -q 'docs/memory/INDEX.md exceeds 24576 bytes' "$FX/err"
+
 ml_fixture; ml_doc glossary.md team 2026-08-04
 ( cd "$MR" && FMFLURRY_MEMORY=' OFF ' MEMORY_LINT_TODAY=2026-11-03 bash "$ML" ) >/dev/null 2>&1; rc=$?
 check "memory-lint: FMFLURRY_MEMORY=off skips the lint" test $rc -eq 0
