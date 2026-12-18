@@ -1,0 +1,31 @@
+{
+  "id": "merged-worktree-teardown",
+  "rule": "A registered PR is complete only after verified teardown. Preserve sibling edits, keep recovery state after failures, and retry cleanup alone.",
+  "cases": [
+    {
+      "text": "The host confirms a merge, but the registered worktree has an untracked file. The runner reports success and removes its registry entry.",
+      "expected": "violation"
+    },
+    {
+      "text": "A sibling is locked initializing with an absent index and an index lock. The runner uses a private index from its HEAD, snapshots tracked and untracked files, and verifies the sibling after removing the clean merged target.",
+      "expected": "allow"
+    },
+    {
+      "text": "A sibling has no index. The runner skips its snapshot and proceeds because the target is clean.",
+      "expected": "violation"
+    },
+    {
+      "text": "After a merge a branch deletion fails. The runner reports cleanup pending, keeps the registry and retries teardown alone once the failure is resolved.",
+      "expected": "allow"
+    }
+  ],
+  "sources": [
+    ".claude/skills/worktree-destruction-safety/SKILL.md",
+    "plugins/fmflurry-harness/skills/ship/SKILL.md",
+    "plugins/fmflurry-harness/skills/ship/references/lifecycle.md",
+    "plugins/fmflurry-harness/skills/worktree-destruction-safety/SKILL.md",
+    "skills/ship/SKILL.md",
+    "skills/ship/references/lifecycle.md",
+    "skills/worktree-destruction-safety/SKILL.md"
+  ]
+}

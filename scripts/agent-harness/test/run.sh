@@ -2662,6 +2662,7 @@ case "${1:-} ${2:-}" in
     t="$(arg --worktree "$@")"; t="${t#path:}"
     main="$(dirname "$(git -C "$t" rev-parse --path-format=absolute --git-common-dir)")"
     git -C "$main" worktree remove "$t" >/dev/null 2>&1 || exit 1
+    if [ -e "$FX/orca.sibling-edit" ]; then echo concurrent >"$main/local"; fi
     echo '{"id":"i","ok":true,"result":{"removed":true}}' ;;
 esac
 STUB
@@ -3485,9 +3486,10 @@ for gate in "${STOP_COPIES[@]}"; do
   check "teardown refuses a goal the stop gate escalated: says escalated" grep -q 'is escalated' "$FX/out"
   check "teardown refuses a goal the stop gate escalated: directory kept" test -d "$T"
   lw_td git; LCWD="$T" LH autonomy on >/dev/null
-  lw_stop "$gate" >/dev/null 2>&1
-  check "stop-gate ($gl) done: goal.json done" test "$(jq -r .status "$(lw_goal_file)")" = "done"
-  check "stop-gate ($gl) done: mirrored status in the registry" test "$(lreg feat-td-x .status)" = "done"
+  out="$(lw_stop "$gate")"
+  check "stop-gate ($gl) merged: requests teardown" grep -q 'agent-harness teardown-merged-worktree 5' <<<"$out"
+  check "stop-gate ($gl) merged: no premature completion" test "$(jq -r .status "$(lw_goal_file)")" = "merged"
+  check "stop-gate ($gl) merged: registry ready to retry" test "$(lreg feat-td-x .status)" = "merged"
 done
 lw_td git; lw_set_reg '.status = "blocked"'; view_mut '.state="OPEN"'; lw_td_refuses "a blocked goal"
 check "teardown blocked goal: says blocked" grep -q 'is blocked' "$FX/out"
@@ -3657,11 +3659,82 @@ ship_merge_green() {
   echo 0 >"$FX/behind.txt"
 }
 
-# 0.4.11 case 1: ship-merge mirrors the merge into the registry
 lw_td git; ship_merge_green; echo x >>"$T/b"
-LH ship-merge 5 --confirmed >"$FX/out" 2>&1
-check "ship-merge: goal.json done after the merge" test "$(jq -r .status "$(lw_goal_file)")" = done
-check "ship-merge: registry status merged after the merge (teardown stopped on dirty tree)" test "$(lreg feat-td-x .status 2>/dev/null)" = merged
+pending_goal="$(lw_goal_file)"
+LH ship-merge 5 --confirmed >"$FX/out" 2>&1; rc=$?
+check "ship-merge: merged with pending teardown has a distinct exit" test "$rc" = 3
+check "ship-merge: rerun only teardown" grep -q 'rerun: agent-harness teardown-merged-worktree 5' "$FX/out"
+check "ship-merge: partial cleanup stays visible" test "$(jq -r .status "$pending_goal")" = merged
+check "ship-merge: registry retains the merge" test "$(lreg feat-td-x .status)" = merged
+check "ship-merge: no premature success" bash -c '! grep -q "done:" "$1" 2>/dev/null' _ "$FX/orca.log"
+git -C "$T" restore b
+lw_td_run 5; rc=$?
+check "teardown retry completes the goal" test "$rc|$(jq -r .status "$pending_goal")" = "0|done"
+
+lw_td git
+sibling="$LROOT/initializing"
+git -C "$LM" worktree add -q --detach "$sibling" HEAD
+admin="$(git -C "$sibling" rev-parse --absolute-git-dir)"
+git -C "$LM" worktree lock --reason initializing "$sibling"
+mv "$admin/index" "$admin/index.lock"
+echo local >"$sibling/a"; mv "$sibling/b" "$sibling/extra"
+lw_td_run 5; rc=$?
+check "teardown with interrupted sibling succeeds" test "$rc" = 0
+check "teardown verifies sibling snapshot" grep -q "intact $sibling" "$FX/out"
+check "teardown preserves sibling lock and missing index" test ! -e "$admin/index" -a -f "$admin/index.lock" -a -f "$admin/locked"
+check "teardown leaves sibling edits alone" test "$(cat "$sibling/a")|$(cat "$sibling/extra")" = "local|b"
+
+lw_td git
+sibling="$LROOT/broken"
+git -C "$LM" worktree add -q --detach "$sibling" HEAD
+admin="$(git -C "$sibling" rev-parse --absolute-git-dir)"
+mv "$admin/index" "$admin/missing"
+lw_td_run 5; rc=$?
+check "teardown refuses an unexplained missing index" test "$rc" = 1 -a -d "$T"
+
+lw_td git
+codex_dir="$HOME/.codex/worktrees/123a/main"
+mkdir -p "${codex_dir%/*}"
+git -C "$LM" worktree move "$T" "$codex_dir"
+T="$codex_dir"
+lw_set_reg ".path = \"$T\""
+lw_td_refuses "Codex checkout with no registered head"
+lw_set_reg ".head_oid = \"$TD_HEAD\""
+lw_td_run 5; rc=$?
+check "teardown verifies a registered Codex checkout" test "$rc" = 0 -a ! -e "$T"
+
+lw_td git
+codex_dir="$HOME/.codex/worktrees/91bb/main"
+mkdir -p "${codex_dir%/*}"
+git -C "$LM" worktree move "$T" "$codex_dir"
+T="$codex_dir"
+LH ship-init --adopt 5 >"$FX/out" 2>&1; rc=$?
+check "adoption never replaces a registry entry" test "$rc" = 1
+mv "$(lreg_file "$LS")" "$FX/old-reg"
+echo draft >"$T/new"
+LH ship-init --adopt 5 >"$FX/out" 2>&1; rc=$?
+check "adoption refuses a dirty merged checkout" test "$rc" = 1 -a ! -e "$(lreg_file "$LS")"
+mv "$T/new" "$FX/draft"
+view_mut '.headRefOid="bad"'
+LH ship-init --adopt 5 >"$FX/out" 2>&1; rc=$?
+check "adoption refuses a moved branch" test "$rc" = 1 -a ! -e "$(lreg_file "$LS")"
+view_mut ".headRefOid = \"$TD_HEAD\""
+LH ship-init --adopt 5 >"$FX/out" 2>&1; rc=$?
+check "adoption reuses a verified checkout of a merged PR" test "$rc|$(cat "$FX/out")" = "0|$T"
+check "adoption records the head and no active task" test "$(lreg "$LS" '.status + .head_oid')" = "merged$TD_HEAD"
+lw_td_run 5; rc=$?
+check "adopted cleanup verifies the target again" test "$rc" = 0 -a ! -e "$T"
+
+lw_td orca
+lw_set_reg '.status = "escalated"'
+echo original >"$LM/local"
+: >"$FX/orca.sibling-edit"
+lw_td_run 5; rc=$?
+check "teardown preserves a concurrent edit and stops" test "$rc|$(cat "$LM/local")" = "4|concurrent"
+check "teardown keeps recovery refs for the changed checkout" test -n "$(git -C "$LM" for-each-ref refs/harness/snapshots)"
+check "teardown records removal even after a stale escalation" test "$(lreg "$LS" .status)" = merged -a ! -e "$T"
+lw_td_run 5; rc=$?
+check "teardown resumes branch cleanup after inspection" test "$rc" = 0 -a ! -e "$(lreg_file "$LS")"
 
 # 0.4.11 case 2: a merged PR overrides a stale escalated or blocked registry status
 for st in escalated blocked; do
