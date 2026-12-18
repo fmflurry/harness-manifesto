@@ -66,6 +66,11 @@ Run in order, before any removal — through `worktree-rm` or (per the Escape ha
 
 Any STOP means: report the finding to the human and wait. Do not reinterpret a general cleanup instruction as authorization to proceed past a STOP.
 
+If another checkout has no index and Git left both its `initializing` lock and `index.lock`, the harness uses
+a temporary index built from its HEAD. It snapshots and verifies the files without writing to that checkout.
+If initialization advances or the files change, keep the snapshots and inspect them. Never apply a stash
+automatically to an initializing checkout. An unexplained missing index still stops removal.
+
 ## Not covered
 
 - **Ignored files**, in the target and in other checkouts. They are not snapshotted and not part of the post-removal scan. The script lists the target's ignored files before removing; those are at risk.
@@ -120,8 +125,9 @@ The teardown runs these checks, and re-runs them right before removal:
    Activity that cannot be read is a STOP. A goal created via git never calls Orca and is removed through git.
 6. The ignored files are listed before removal. They are not snapshotted, and they are lost.
 7. The registry file name equals the slug of the PR head branch, and the recorded path has the ship-init layout
-   (`<main>-wt/<slug>`, or an Orca workspace path ending in `/<slug>` for an Orca-created goal). A registry status of
-   `escalated` or `blocked` is a STOP.
+   (`<main>-wt/<slug>`, or an Orca workspace path ending in `/<slug>` for an Orca-created goal). A registered Git
+   checkout at `~/.codex/worktrees/<four lowercase hex digits>/<main directory name>` must also match the head
+   commit in the registry. A stale escalation can only be cleared after GitHub confirms the merge.
 8. Orca detection fails closed for a goal created via orca: a target under `*/orca/workspaces/*` in a repo Orca does
    not list, or an installed `orca` whose repo list cannot be read, is a STOP. For any other `via`, a target under
    `*/orca/workspaces/*` is a STOP, decided from the path alone. Paths are compared after `pwd -P` on both sides.
@@ -131,7 +137,7 @@ branch is deleted once the worktree is gone because it is then checked out nowhe
 
 The teardown never passes `--force`. For a goal created via orca, an Orca refusal keeps the worktree and there is no git fallback. A partial result keeps the registry (status merged) and prints the rerun command. Rerunning it is the normal fix.
 
-A blocked or escalated goal is never torn down: its worktree, branch and registry stay in place.
+Keep blocked or escalated goals until the PR is confirmed merged and all local checks pass.
 ## Escape hatch
 
 A human who wants a raw `git worktree` operation runs it themselves; the guard denies agents in every mode. Before running it:

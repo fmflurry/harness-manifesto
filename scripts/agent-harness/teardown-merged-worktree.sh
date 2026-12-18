@@ -44,6 +44,8 @@ pbranch="$(jq -r '.headRefName // empty' <<<"$view")"
 via="$(reg_get "$slug" '.via // empty')"
 case "$recorded" in
   "$(norm "$M")-wt/$slug") ;;
+  "$HOME"/.codex/worktrees/[0-9a-f][0-9a-f][0-9a-f][0-9a-f]/"${M##*/}")
+    [ "$via" = git ] && [ "$(reg_get "$slug" '.head_oid // empty')" = "$oid" ] || stop "Codex checkout requires a matching registered head" ;;
   */"$slug") [ "$via" = orca ] || stop "recorded path $recorded does not have the layout of a goal worktree for $slug" ;;
   *) stop "recorded path $recorded does not have the layout of a goal worktree for $slug" ;;
 esac
@@ -82,6 +84,10 @@ else
   reason="$(verify_target)" || stop "$reason"
   rc=0
   ( wt_remove "$recorded" 1 teardown ) || rc=$?
+  if [ "$rc" = 4 ] && [ ! -e "$recorded" ] && ! is_listed "$recorded"; then
+    reg_update "$slug" '.status = "merged" | .reason = "worktree removed; inspect saved snapshots before retrying branch cleanup"'
+    say "inspect saved snapshots before retrying branch cleanup for PR #$pr"
+  fi
   [ "$rc" = 0 ] || exit "$rc"
   reg_update "$slug" '.status = "merged" | .reason = "worktree removed; branch cleanup pending"' || true
 fi
@@ -101,6 +107,11 @@ else
 fi
 
 if [ -n "$remote" ] && [ -n "$local_state" ]; then
+  id="$(printf '%s\n%s\n%s\n' "$common" "$recorded" "$pbranch" | git -C "$M" hash-object --stdin)"
+  GOAL_FILE="$STATE_DIR/goals/$id.json"
+  if [ "$(goal_get '.pr // empty' || true)" = "$pr" ]; then
+    goal_update '.status = "done" | .reason = "" | del(.autonomy, .gate, .gate_reason)'
+  fi
   rm -f "$(reg_path "$slug")"
   say "worktree removed $recorded; remote $pbranch $remote; local $pbranch $local_state; registry removed"
   exit 0
