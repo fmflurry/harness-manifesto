@@ -254,6 +254,13 @@ if [ -n "$pr" ]; then
   fi
 fi
 if [ "$state" = MERGED ]; then
+  read_worktree_tip
+  if [ -n "$WT_PATH" ]; then
+    goal_update '.status = "merged" | .reason = "teardown pending" | del(.autonomy, .gate, .gate_reason)'
+    reg_mirror '.status = "merged" | .reason = "teardown pending"'
+    jq -n --arg r "PR #$pr merged. Run agent-harness teardown-merged-worktree $pr from the main checkout and verify the result." '{decision:"block",reason:$r}'
+    exit 0
+  fi
   goal_update '.status = "done" | del(.autonomy, .gate, .gate_reason)'
   reg_mirror '.status = "done"'
   kpi_ship outcome=merged ${pr:+pr=$pr}

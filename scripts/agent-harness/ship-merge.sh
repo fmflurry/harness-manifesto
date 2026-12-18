@@ -103,14 +103,24 @@ if [ -n "$budget_checks" ]; then
 fi
 
 bash -p "$HARNESS_DIR/ado-state.sh" merged "$branch" "$(jq -r '.body // ""' <<<"$view")" || true
-if goal_bind_registered_pr "$pr" || [ "$(goal_get '.pr // empty')" = "$pr" ]; then
+kpi_emit ship outcome=merged "pr=$pr"
+if slug="$(reg_find_by_pr "$pr" 2>/dev/null)"; then
+  reg_update "$slug" '.status = "merged" | .reason = "teardown pending"'
+  if goal_bind_registered_pr "$pr" && [ "$(goal_get '.pr // empty')" = "$pr" ]; then
+    goal_update '.status = "merged" | .reason = "teardown pending" | del(.autonomy, .gate, .gate_reason)'
+  fi
+  cd "$(main_checkout)"
+  action=teardown-merged-worktree
+else
+  action=cleanup
+fi
+if ! bash -p "$HARNESS_DIR/$action.sh" "$pr" ${keep:+--keep-branch}; then
+  msg="PR #$pr merged; $action incomplete; rerun: agent-harness $action $pr${keep:+ --keep-branch}"
+  echo "$msg" >&2
+  bash -p "$NOTIFY" waiting "$msg" "$pr"
+  exit 3
+fi
+if [ "$action" = cleanup ] && [ "$(goal_get '.pr // empty')" = "$pr" ]; then
   goal_update '.status = "done" | del(.autonomy, .gate, .gate_reason)'
 fi
-kpi_emit ship outcome=merged "pr=$pr"
 bash -p "$NOTIFY" "done" "PR #$pr merged" "$pr"
-if slug="$(reg_find_by_pr "$pr" 2>/dev/null)"; then
-  reg_update "$slug" '.status = "merged"' || true
-  bash -p "$HARNESS_DIR/teardown-merged-worktree.sh" "$pr" ${keep:+--keep-branch} || echo "teardown incomplete; rerun: agent-harness teardown-merged-worktree $pr" >&2
-else
-  bash -p "$HARNESS_DIR/cleanup.sh" "$pr" ${keep:+--keep-branch} || echo "cleanup incomplete; rerun: agent-harness cleanup $pr" >&2
-fi

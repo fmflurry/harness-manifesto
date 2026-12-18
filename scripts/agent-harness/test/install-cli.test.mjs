@@ -146,7 +146,8 @@ test('fresh standalone CLI runs all installed evals and writes one row per case'
   });
   assert.equal(run.status, 0, run.stderr || run.stdout);
   const rows = fs.readFileSync(path.join(home, 'results.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  assert.equal(rows.length, 20);
-  assert.equal(new Set(rows.map(row => row.variant + '/' + row.task)).size, 20);
+  const tasks = fs.readdirSync(path.join(repo, 'evals/tasks')).filter(name => name.endsWith('.yaml'));
+  const expected = tasks.flatMap(name => ['conductor', 'monolith'].map(variant => variant + '/' + path.basename(name, '.yaml')));
+  assert.deepEqual(rows.map(row => row.variant + '/' + row.task).sort(), expected.sort());
   assert.ok(rows.every(row => row.pass && row.mode === 'checker'));
 });

@@ -7,6 +7,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { aggregateFeature, featureMain, formatMetricsMarkdown } from '../kpi-feature.mjs';
 
+const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-kpi-'));
+test.after(() => fs.rmSync(testRoot, { recursive: true, force: true, maxRetries: 3 }));
+
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const emitScript = path.join(repo, '.claude/hooks/kpi-emit.sh');
 const preTool = path.join(repo, '.claude/hooks/pre-tool-use.sh');
@@ -20,7 +23,7 @@ function git(cwd, args) {
 }
 
 function setupRepo() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-wt-'));
+  const root = fs.mkdtempSync(path.join(testRoot, 'kpi-wt-'));
   const main = path.join(root, 'main');
   const wt = path.join(root, 'wt');
   fs.mkdirSync(main);
@@ -49,7 +52,7 @@ function emitEnv(log, extra = {}) {
 }
 
 function runEmit(body) {
-  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-log-')), 'events.jsonl');
+  const log = path.join(fs.mkdtempSync(path.join(testRoot, 'kpi-log-')), 'events.jsonl');
   const result = spawnSync('bash', body.argv ?? [emitScript], {
     cwd: body.cwd,
     input: body.input,
@@ -229,7 +232,7 @@ test('a file path inside the worktree wins over a main-checkout cwd', () => {
 
 test('Cursor preToolUse and postToolUse follow the worktree target', () => {
   const { main, wt } = setupRepo();
-  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-cursor-'));
+  const logDir = fs.mkdtempSync(path.join(testRoot, 'kpi-cursor-'));
   const preLog = path.join(logDir, 'pre.jsonl');
   const pre = spawnSync('bash', [adapter, emitScript, 'preToolUse'], {
     cwd: main,
@@ -285,7 +288,7 @@ test('OpenCode shell env and Claude pre-tool-use follow git -C into the worktree
   assert.equal(viaEnv.lines[0].session_id, 'sess-oc');
   assertWorktree(viaEnv.lines[0], wt);
 
-  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-pre-')), 'events.jsonl');
+  const log = path.join(fs.mkdtempSync(path.join(testRoot, 'kpi-pre-')), 'events.jsonl');
   const pre = spawnSync('bash', [preTool], {
     cwd: main,
     encoding: 'utf8',
@@ -306,7 +309,7 @@ test('OpenCode shell env and Claude pre-tool-use follow git -C into the worktree
 
 test('a session binding attributes a later event that has no resolvable directory', () => {
   const { main, wt } = setupRepo();
-  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-bind-')), 'events.jsonl');
+  const log = path.join(fs.mkdtempSync(path.join(testRoot, 'kpi-bind-')), 'events.jsonl');
   const bound = spawnSync('bash', [emitScript, 'session_bind', 'session=sess-bound'], {
     cwd: main,
     encoding: 'utf8',
@@ -332,7 +335,7 @@ test('a session binding attributes a later event that has no resolvable director
 
 test('goal status inside a linked worktree binds that branch', () => {
   const { root, wt } = setupRepo();
-  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-goal-')), 'events.jsonl');
+  const log = path.join(fs.mkdtempSync(path.join(testRoot, 'kpi-goal-')), 'events.jsonl');
   const result = spawnSync('bash', [path.join(repo, 'scripts/agent-harness/goal.sh'), 'status'], {
     cwd: wt,
     encoding: 'utf8',
@@ -358,7 +361,7 @@ test('goal status inside a linked worktree binds that branch', () => {
 });
 
 test('ship-init binds the new worktree branch', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-ship-'));
+  const root = fs.mkdtempSync(path.join(testRoot, 'kpi-ship-'));
   const bare = path.join(root, 'origin.git');
   const main = path.join(root, 'main');
   git(root, ['init', '-q', '--bare', '-b', 'master', bare]);
@@ -398,8 +401,8 @@ test('ship-init binds the new worktree branch', () => {
 });
 
 test('pre-tool-use keeps task markers under home and rejects a session id with / or ..', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-home-'));
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-out-'));
+  const home = fs.mkdtempSync(path.join(testRoot, 'kpi-home-'));
+  const outside = fs.mkdtempSync(path.join(testRoot, 'kpi-out-'));
   const notify = path.join(home, '.claude', 'state', 'notify');
   const escapeId = path.relative(notify, outside).split(path.sep).join('/');
   assert.match(escapeId, /\.\./);
@@ -519,7 +522,7 @@ test('a bound session and a Session-Id trailer count for the feature branch', ()
   assert.equal(bound.partial, false);
   assert.equal(bound.coverage.collected, true);
 
-  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-trailer-')), 'events.jsonl');
+  const log = path.join(fs.mkdtempSync(path.join(testRoot, 'kpi-trailer-')), 'events.jsonl');
   fs.writeFileSync(log, `${JSON.stringify(rows[2])}\n`);
   let stdout = '';
   const code = featureMain(
@@ -591,7 +594,7 @@ function runFeature(args, env = {}) {
 
 test('a missing log, disabled capture, a missing jq, an empty selection, and bad JSON warn and stay N/A', () => {
   const missing = runFeature([
-    '--log', path.join(os.tmpdir(), 'kpi-missing-log.jsonl'),
+    '--log', path.join(testRoot, 'kpi-missing-log.jsonl'),
     '--repo', 'example/widget', '--branch', 'feat/widget', '--json', '--no-metrics',
   ]);
   assert.equal(missing.status, 0, missing.stderr);
@@ -603,7 +606,7 @@ test('a missing log, disabled capture, a missing jq, an empty selection, and bad
   assert.deepEqual(missingReport.sessions, { cursor: null, claude: null, opencode: null, agy: null, codex: null });
   assert.match(formatMetricsMarkdown(missingReport), /\| Sessions \| N\/A \|/);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kpi-cov-'));
+  const dir = fs.mkdtempSync(path.join(testRoot, 'kpi-cov-'));
   const emptyLog = path.join(dir, 'empty.jsonl');
   fs.writeFileSync(emptyLog, '');
   const disabled = runFeature(

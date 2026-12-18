@@ -40,7 +40,7 @@ wt_remove() {
   here="$(pwd -P)"
   case "$here/" in "$T"/*) stop not-cwd "cwd is inside $T" ;; *) ok not-cwd ;; esac
 
-  is_clean() { [ -z "$(git -C "$T" status --porcelain)" ]; }
+  is_clean() { local st; st="$(git -C "$T" status --porcelain)" && [ -z "$st" ]; }
   is_clean && ok clean || stop clean "uncommitted or untracked content"
 
   if [ "$MODE" = rm ]; then
@@ -100,7 +100,7 @@ wt_remove() {
   for c in "${LIST[@]}"; do
     [ "$c" != "$T" ] && [ -d "$c" ] || continue
     git -C "$c" rev-parse --verify -q HEAD >/dev/null || stop others "$c has unborn HEAD"
-    st="$(git -C "$c" status --porcelain)"
+    st="$(git --no-optional-locks -C "$c" status --porcelain)" || stop others "cannot inspect $c"
     if grep -qE '^(UU|AA|DD|AU|UA|DU|UD) ' <<<"$st"; then stop others "$c has unmerged entries"; fi
     O_C+=("$c") O_HEAD+=("$(git -C "$c" rev-parse HEAD)")
     if [ -z "$st" ]; then O_DIRTY+=(0); else O_DIRTY+=(1); DIRTY+=("$c"); fi
@@ -121,12 +121,16 @@ wt_remove() {
     head="$(git -C "$c" rev-parse --verify -q HEAD)" || return 1
     tmp="$(mktemp -d)" || return 1
     trap 'rm -rf "$tmp"' RETURN
-    cp "$(git -C "$c" rev-parse --path-format=absolute --git-path index)" "$tmp/i" || return 1
+    if [ "$2" = initializing ]; then
+      GIT_INDEX_FILE="$tmp/i" git -C "$c" read-tree "$head" || return 1
+    else
+      cp "$2" "$tmp/i" || return 1
+    fi
     itree="$(GIT_INDEX_FILE="$tmp/i" git -C "$c" write-tree)" || return 1
     i="$(git -C "$c" commit-tree "$itree" -p "$head" -m "index on harness snapshot")" || return 1
     GIT_INDEX_FILE="$tmp/i" git -C "$c" add -u -- :/ || return 1
     wtree="$(GIT_INDEX_FILE="$tmp/i" git -C "$c" write-tree)" || return 1
-    git -C "$c" ls-files -z -o --exclude-standard --full-name -- :/ >"$tmp/ul" || return 1
+    GIT_INDEX_FILE="$tmp/i" git -C "$c" ls-files -z -o --exclude-standard --full-name -- :/ >"$tmp/ul" || return 1
     : >"$tmp/ul2"
     while IFS= read -r -d '' f; do
       if [ -e "$c/$f/.git" ]; then echo "$PFX: note $c nested repo ${f%/} not snapshotted" >&2; continue; fi
@@ -141,12 +145,22 @@ wt_remove() {
     echo "$w"
   }
 
-  S_C=() S_HEAD=() S_W=() S_U=() S_REF=()
+  initializing() {
+    [ ! -e "$1" ] && [ ! -L "$1" ] && [ -f "$1.lock" ] && [ "$(cat "${1%/*}/locked" 2>/dev/null)" = initializing ]
+  }
+
+  S_INDEX=() S_C=() S_HEAD=() S_W=() S_U=() S_REF=()
   ts="$(date +%s)"; n=0
   for c in ${DIRTY[@]+"${DIRTY[@]}"}; do
     n=$((n + 1))
     head="$(git -C "$c" rev-parse HEAD)"
-    w="$(snapshot "$c")" || { echo "$PFX: snapshot of $c failed"; release_refs; exit 1; }
+    index="$(git -C "$c" rev-parse --path-format=absolute --git-path index)" || stop snapshot "cannot locate index of $c"
+    if initializing "$index"; then
+      echo "$PFX: snapshotting initializing sibling $c with a temporary index"
+      index=initializing
+    fi
+    S_INDEX+=("$index")
+    w="$(snapshot "$c" "$index")" || { echo "$PFX: snapshot of $c failed"; release_refs; exit 1; }
     git -C "$c" cat-file -e "$w^{commit}" 2>/dev/null || stop snapshot "snapshot of $c is not a commit"
     ref="refs/harness/snapshots/$ts-$n"
     git -C "$M" update-ref "$ref" "$w" "" || { echo "$PFX: cannot create $ref"; release_refs; exit 1; }
@@ -208,13 +222,21 @@ wt_remove() {
     git -C "$c" cat-file -e "$w^{commit}" || return 1
     tmp="$(mktemp -d)" || return 1
     trap 'rm -rf "$tmp"' RETURN
-    git -C "$c" diff --no-renames --name-only -z "$head" "$w" >"$tmp/d" || return 1
-    while IFS= read -r -d '' f; do
-      if git -C "$c" cat-file -e "$w:$f" 2>/dev/null; then same_as "$c" "$f" "$w" || return 1
-      else [ ! -e "$c/$f" ] && [ ! -L "$c/$f" ] || return 1; fi
-    done <"$tmp/d"
-    cp "$(git -C "$c" rev-parse --path-format=absolute --git-path index)" "$tmp/ci" || return 1
-    [ "$(GIT_INDEX_FILE="$tmp/ci" git -C "$c" write-tree)" = "$(git -C "$c" rev-parse "$w^2^{tree}")" ] || return 1
+    if [ "$5" = initializing ]; then
+      initializing "$(git -C "$c" rev-parse --path-format=absolute --git-path index)" || return 1
+      [ "$(git -C "$c" rev-parse HEAD)" = "$head" ] || return 1
+      GIT_INDEX_FILE="$tmp/ci" git -C "$c" read-tree "$head" || return 1
+      GIT_INDEX_FILE="$tmp/ci" git -C "$c" add -u -- :/ || return 1
+      [ "$(GIT_INDEX_FILE="$tmp/ci" git -C "$c" write-tree)" = "$(git -C "$c" rev-parse "$w^{tree}")" ] || return 1
+    else
+      git -C "$c" diff --no-renames --name-only -z "$head" "$w" >"$tmp/d" || return 1
+      while IFS= read -r -d '' f; do
+        if git -C "$c" cat-file -e "$w:$f" 2>/dev/null; then same_as "$c" "$f" "$w" || return 1
+        else [ ! -e "$c/$f" ] && [ ! -L "$c/$f" ] || return 1; fi
+      done <"$tmp/d"
+      cp "$(git -C "$c" rev-parse --path-format=absolute --git-path index)" "$tmp/ci" || return 1
+      [ "$(GIT_INDEX_FILE="$tmp/ci" git -C "$c" write-tree)" = "$(git -C "$c" rev-parse "$w^2^{tree}")" ] || return 1
+    fi
     [ -z "$u" ] && return 0
     git -C "$c" ls-tree -r -z --name-only "$u" >"$tmp/ut" || return 1
     while IFS= read -r -d '' f; do same_as "$c" "$f" "$u" || return 1; done <"$tmp/ut"
@@ -223,10 +245,13 @@ wt_remove() {
   for k in "${!S_C[@]}"; do
     c="${S_C[$k]}" w="${S_W[$k]}"
     if [ ! -d "$c" ]; then echo "$PFX: damaged $c (directory gone; refs kept: ${S_REF[$k]})"; rc=4; continue; fi
-    if is_intact "$c" "${S_HEAD[$k]}" "$w" "${S_U[$k]}"; then echo "$PFX: intact $c"; continue; fi
+    if is_intact "$c" "${S_HEAD[$k]}" "$w" "${S_U[$k]}" "${S_INDEX[$k]}"; then echo "$PFX: intact $c"; continue; fi
+    if [ "${S_INDEX[$k]}" = initializing ]; then
+      echo "$PFX: initializing checkout changed $c (ref kept: ${S_REF[$k]})"; rc=4; continue
+    fi
     if [ "$(git -C "$c" rev-parse HEAD 2>/dev/null)" = "${S_HEAD[$k]}" ] && [ -z "$(git -C "$c" status --porcelain)" ]; then
       git -C "$c" stash apply --index "$w" >/dev/null 2>&1 || true
-      if is_intact "$c" "${S_HEAD[$k]}" "$w" "${S_U[$k]}"; then echo "$PFX: restored $c from ${S_REF[$k]}"; continue; fi
+      if is_intact "$c" "${S_HEAD[$k]}" "$w" "${S_U[$k]}" "${S_INDEX[$k]}"; then echo "$PFX: restored $c from ${S_REF[$k]}"; continue; fi
     fi
     echo "$PFX: damaged $c (HEAD moved/unclean; inspect: git -C $c diff HEAD $w; restore: git -C $c stash apply --index $w)"; rc=4
   done

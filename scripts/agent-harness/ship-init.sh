@@ -38,14 +38,21 @@ base="$(cfg_get '.base // empty')"
 [ -n "$base" ] || base="$(base_branch)" || die "cannot resolve the default branch"
 
 pr=null
+merged_oid=""
 if [ -n "$adopt" ]; then
-  view="$(gh_pr_view "$adopt" headRefName,isCrossRepository)" || die "cannot read PR #$adopt"
+  view="$(gh_pr_view "$adopt" state,headRefName,headRefOid,isCrossRepository,baseRefName)" || die "cannot read PR #$adopt"
   [ "$(jq -r '.isCrossRepository' <<<"$view")" = false ] || die "PR #$adopt comes from a fork"
   branch="$(jq -r '.headRefName // empty' <<<"$view")"
   { [ -n "$branch" ] && [ "$branch" != "$base" ]; } || die "PR #$adopt head branch is '${branch:-empty}'"
-  g fetch origin "$branch" >/dev/null 2>&1 || die "cannot fetch $branch"
-  if g worktree list --porcelain | grep -qx "branch refs/heads/$branch"; then die "$branch is checked out in another checkout"; fi
-  start="origin/$branch" pr="$adopt"
+  pr="$adopt"
+  if [ "$(jq -r .state <<<"$view")" = MERGED ]; then
+    [ "$(jq -r .baseRefName <<<"$view")" = "$base" ] || die "PR #$pr was not merged into $base"
+    merged_oid="$(jq -er '.headRefOid | select(length > 0)' <<<"$view")" || die "missing merged head"
+  else
+    g fetch origin "$branch" >/dev/null 2>&1 || die "cannot fetch $branch"
+    if g worktree list --porcelain | grep -qx "branch refs/heads/$branch"; then die "$branch is checked out in another checkout"; fi
+    start="origin/$branch"
+  fi
 else
   g fetch origin "$base" >/dev/null 2>&1 || die "cannot fetch origin $base"
   start="origin/$base"
@@ -60,7 +67,23 @@ if [ -f "$reg" ]; then
   { [ -z "$existing" ] || [ ! -d "$existing" ]; } || die "goal $slug still records worktree $existing"
 fi
 
-if orca_managed; then
+if [ -n "$merged_oid" ]; then
+  [ ! -e "$reg" ] && ! reg_find_by_pr "$pr" >/dev/null || die "PR #$pr already registered"
+  via=git
+  path="$(g worktree list --porcelain | awk -v ref="refs/heads/$branch" '/^worktree / {p=substr($0,10)} $1=="branch" && $2==ref {print p}')"
+  case "$path" in
+    "$HOME"/.codex/worktrees/[0-9a-f][0-9a-f][0-9a-f][0-9a-f]/"${M##*/}") ;;
+    *) die "no unique Codex checkout for merged PR #$pr" ;;
+  esac
+  [ "$(cd "$path" && pwd -P)" = "$path" ] || die "cannot verify $path"
+  goal_scope_resolve "$path"
+  [ "$GS_REPO" = "$common" ] && [ "$GS_BRANCH" = "$branch" ] || die "checkout does not match PR #$pr"
+  goal_bind_file "$STATE_DIR" read || die "cannot check existing goal"
+  [ ! -e "$GOAL_FILE" ] || die "checkout already has a goal"
+  [ "$(git -C "$path" rev-parse HEAD)" = "$merged_oid" ] || die "checkout moved since merge"
+  changes="$(git -C "$path" status --porcelain --untracked-files=all)" || die "cannot inspect checkout"
+  [ -z "$changes" ] || die "uncommitted or untracked content in $path"
+elif orca_managed; then
   via=orca
   "$ORCA" worktree create --repo "path:$M" --name "$slug" --base-branch "$start" --setup skip --json >/dev/null || die "orca worktree create failed"
   listing="$(orca_worktrees)" || die "cannot list orca worktrees"
@@ -96,9 +119,15 @@ path="$(cd "$path" && pwd -P)" || die "cannot resolve $path"
 mkdir -p "$(dirname "$reg")"
 tmp="$(mktemp "$reg.XXXXXX")"
 jq -n --arg goal "${goal:-$branch}" --arg branch "$branch" --arg slug "$slug" --arg path "$path" --arg base "$base" --arg via "$via" \
-  --argjson pr "$pr" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  '{v:1, goal:$goal, slug:$slug, branch:$branch, path:$path, base:$base, via:$via, pr:$pr, head_oid:"", status:"active", reason:"", report:"", created_at:$at}' \
+  --argjson pr "$pr" --arg oid "$merged_oid" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '{v:1, goal:$goal, slug:$slug, branch:$branch, path:$path, base:$base, via:$via, pr:$pr, head_oid:$oid, status:(if $oid == "" then "active" else "merged" end), reason:"", report:"", created_at:$at}' \
   >"$tmp" || { rm -f "$tmp"; die "cannot write the registry entry $reg"; }
+if [ -n "$merged_oid" ]; then
+  ln "$tmp" "$reg" || { rm -f "$tmp"; die "cannot register $slug"; }
+  rm -f "$tmp"
+  echo "$path"
+  exit 0
+fi
 mv "$tmp" "$reg"
 
 mkdir -p "$STATE_DIR"
