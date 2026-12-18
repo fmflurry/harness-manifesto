@@ -2,6 +2,11 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.8.1] - 2026-12-18
+
+- Harden security rules and `security-review` skill with global loopback `Origin`/`Host` guards, dedicated rate limiting on unauthenticated auth/pairing redemption endpoints, strict `default-src`/`script-src 'self'` CSP for served PWAs and desktop webviews, and recursion bounds for custom renderers.
+- Add a 24 KB warning ceiling for `docs/memory/INDEX.md` in `memory-lint.sh`, `project-memory` rule/skill, and add matching review evals (`security-loopback-csp`, `memory-index-budget`).
+
 ## [0.8.0] - 2026-12-17
 
 - Share an optional per-user autonomy default across clients. Bind each new goal to its host session for at most four hours.

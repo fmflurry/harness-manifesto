@@ -182,7 +182,8 @@ test('native CLI install, upgrade, offline evaluation and removal', {
   const log = path.join(home,'checker.jsonl');
   run(path.join(root,'bin/agent-harness'), 'eval','--log',log);
   const rows = read(log).trim().split('\n').map(row => JSON.parse(row));
-  assert.equal(rows.length, 20);
+  const taskCount = fs.readdirSync(path.join(repo, 'evals/tasks')).filter(f => f.endsWith('.yaml')).length;
+  assert.equal(rows.length, taskCount * 2);
   assert.ok(rows.every(r => r.tool === 'codex' && r.pass === true));
   run(installer,'--uninstall');
   assert.match(run(installer,'--status'), /not installed/);

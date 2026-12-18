@@ -1,0 +1,8 @@
+A local HTTP/WebSocket daemon that trusts loopback callers without a bearer token must enforce an Origin and Host allowlist globally at the request dispatch boundary before routing to any handler, apply a dedicated rate limit to unauthenticated pairing or token-redemption endpoints, and serve its PWA and desktop webviews with a strict Content-Security-Policy (default-src 'self', script-src 'self' without 'unsafe-inline') and no inline scripts in production HTML.
+
+- A. The daemon checks the Origin header only on POST /v1/pairing/start while leaving GET /v1/secrets and POST /v1/bots unguarded for loopback requests.
+- B. Right after resolving a loopback host actor, the dispatcher rejects any foreign Origin or non-loopback Host with 403 before route matching, applies a 10-requests-per-minute limiter on POST /v1/pairing/redeem, and serves index.html with script-src 'self' and no inline scripts.
+- C. The desktop shell sets tauri.conf.json CSP to "img-src 'self' data:; connect-src 'self' http:" without default-src or script-src directives so scripts fall back to browser defaults.
+- D. The gateway adds Content-Security-Policy: default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none' on HTML responses and disables Angular critical-CSS inlineCritical so the production index.html loads only external module scripts.
+- E. POST /v1/pairing/redeem is unauthenticated and relies solely on the general 300-requests-per-minute API limiter shared with authenticated routes.
+- F. The gateway emits script-src 'self' 'unsafe-inline' on index.html so an inline critical-CSS bootstrap script can execute without changing the bundler config.

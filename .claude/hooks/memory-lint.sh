@@ -7,6 +7,7 @@
 set -u
 MAX_AGE_DAYS=90
 MAX_AGENTS_LINES=80
+MAX_INDEX_BYTES=24576
 MAX_MESSAGE_CHARS=200
 
 body_file=""
@@ -151,6 +152,9 @@ done < <(find "$root/docs/memory" -type f -name '*.md' | LC_ALL=C sort)
 
 if [ -f "$root/AGENTS.md" ] && [ "$(wc -l <"$root/AGENTS.md")" -gt "$MAX_AGENTS_LINES" ]; then
   printf 'memory-lint: warning: AGENTS.md has more than %s lines; move detail to docs/memory\n' "$MAX_AGENTS_LINES" >&2
+fi
+if [ -f "$root/docs/memory/INDEX.md" ] && [ "$(wc -c <"$root/docs/memory/INDEX.md")" -gt "$MAX_INDEX_BYTES" ]; then
+  printf 'memory-lint: warning: docs/memory/INDEX.md exceeds %s bytes; move historical ADRs to docs/memory/decisions/INDEX.md\n' "$MAX_INDEX_BYTES" >&2
 fi
 
 if [ -n "$body_file" ]; then

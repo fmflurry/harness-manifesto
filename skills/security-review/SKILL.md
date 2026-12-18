@@ -450,6 +450,66 @@ npm audit --production | grep -E "critical|high"
 
 ---
 
+## Part C: Local Gateways & Privileged Desktop Webviews (Node/TS, Tauri, PWA)
+
+### 1. Global Loopback Cross-Origin & DNS-Rebinding Guard
+
+**Gate**: Integration test asserting every host-privileged endpoint rejects foreign `Origin` and DNS-rebound `Host` headers with `403`  
+**Status**: `LIVE` (mandatory for loopback-trusted local gateways)
+
+**Rule**: When a local HTTP/WebSocket daemon grants elevated privileges to loopback callers (for example, auto-authenticating `127.0.0.1` / `::1` without a bearer token), enforce an `Origin` + `Host` allowlist **globally at the request dispatch boundary** before routing to any handler (including `GET` reads, SSE/WebSocket streams, and mutations). Never rely on per-route opt-in checks: a single omitted route lets any malicious webpage read secrets or mutate local state via cross-origin requests or DNS rebinding.
+
+```typescript
+// ❌ WRONG (only guards one route; GET /v1/secrets or POST /v1/bots stay exposed)
+if (req.method === 'POST' && url.pathname === '/v1/pairing') {
+  if (foreignOrigin(req)) return sendError(res, 403, 'crossOriginDenied');
+}
+
+// ✅ CORRECT (global guard immediately after resolving the loopback host actor)
+if (actor.isHostLoopback && foreignOrigin(req, allowedOrigins)) {
+  return sendError(res, 403, 'crossOriginDenied');
+}
+```
+
+**Verification**: Integration test sends `Origin: https://evil.example` and a non-loopback `Host` to both `GET` and mutating endpoints over loopback and asserts `403`.
+
+---
+
+### 2. Dedicated Rate Limiting on Unauthenticated Auth & Pairing Endpoints
+
+**Gate**: Unit/integration test asserting burst attempts against unauthenticated redemption routes return `429`  
+**Status**: `LIVE`
+
+**Rule**: Unauthenticated routes that redeem pairing codes, magic links, OTPs, or issue session tokens MUST enforce a dedicated strict rate limit (e.g. `<= 10` attempts/minute per source) independent of any general API rate limiter.
+
+**Verification**: Integration test submits a burst of invalid pairing/token redemption attempts and confirms `429 Too Many Requests` is returned before brute-force volume is reached.
+
+---
+
+### 3. Strict CSP on Served PWAs & Privileged Desktop Webviews
+
+**Gate**: HTTP response test + production build check verifying strict CSP and zero inline `<script>` tags in built HTML  
+**Status**: `LIVE`
+
+**Rule**: Any gateway serving a SPA/PWA and any privileged desktop shell (Tauri `tauri.conf.json`, Electron webview) MUST set explicit `default-src 'self'` and `script-src 'self'` (never `'unsafe-inline'` or `'unsafe-eval'` in `script-src`). Disable build-time inline-script injectors such as Angular critical-CSS inlining (`optimization.styles.inlineCritical: false`) so production `index.html` runs cleanly under `script-src 'self'`.
+
+**Verification**:
+- Gateway test verifies `.html` responses include `Content-Security-Policy` with `default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`.
+- Production build check confirms `index.html` contains no inline `<script>` elements.
+
+---
+
+### 4. Bounded Recursion in Custom Renderers & Parsers
+
+**Gate**: Unit test verifying nested/adversarial markup terminates at a fixed depth bound  
+**Status**: `LIVE`
+
+**Rule**: Custom markdown, rich-text, or template renderers that recursively invoke themselves (for example, rendering preview blocks or nested embeds inside rendered HTML) MUST carry an explicit depth counter and cap recursion depth (e.g. depth `1`) to prevent call-stack exhaustion DoS from crafted messages.
+
+**Verification**: Unit test feeds deeply nested preview/embed payloads and asserts bounded output with no stack overflow.
+
+---
+
 ## Gates Inventory
 
 | Clause | Gate | Status | Notes |
@@ -467,7 +527,11 @@ npm audit --production | grep -E "critical|high"
 | **FE CSP Headers** | Integration test asserting CSP header present | `GATE TO ADD` | Back-end emits CSP; test verifies header value |
 | **FE Token Storage** | Code review (no localStorage.setItem for tokens) | `REVIEW-ONLY` | Documented in code; angular-cop reviews |
 | **FE Input Validation** | Reactive form validators + unit tests | `LIVE` | FE validators are UX only; back-end validates independently |
-| **FE Dependency CVEs** | `npm audit` (CI, build-failing on CRITICAL/HIGH) | `LIVE` | Commit lock files; CI job `npm-audit` gates merge |
+| **FE Dependency CVEs** | `npm audit` / `pnpm audit --prod --audit-level=high` (CI, build-failing on CRITICAL/HIGH) | `LIVE` | Commit lock files; CI audit job gates merge |
+| **Local Gateway Loopback Origin/Host Guard** | Integration test sending foreign `Origin` / `Host` to GET & mutating routes | `LIVE` | Enforced globally at dispatch boundary for loopback-trusted callers |
+| **Auth / Pairing Redemption Rate Limit** | Integration test bursting unauthenticated redemption route -> `429` | `LIVE` | Dedicated low limit independent of general API limiter |
+| **PWA & Desktop Webview Strict CSP** | Response header test + `tauri.conf.json` / build check (`script-src 'self'`, no inline `<script>`) | `LIVE` | Disable critical-CSS inline `<script>` injection in production builds |
+| **Renderer Recursion Bound** | Unit test with deeply nested markup asserting bounded depth | `LIVE` | Explicit depth counter caps recursive markdown/preview rendering |
 
 ---
 
@@ -476,10 +540,11 @@ npm audit --production | grep -E "critical|high"
 Before opening a PR:
 
 1. **Secrets**: No hardcoded API keys, connection strings, or passwords. Run `gitleaks detect --verbose`.
-2. **Build gates**: `dotnet build` passes (CA* security rules enabled). `npm run lint` passes.
+2. **Build gates**: `dotnet build` passes (CA* security rules enabled). `npm run lint` / `pnpm lint` passes with zero warnings.
 3. **Tests**: New handlers, aggregates, and FE validators have unit tests. RLS changes have integration tests.
 4. **Back-end auth/authz**: Only FluentValidation + domain invariants, no per-handler role checks as RLS substitute.
 5. **Back-end DB schema isolation**: New migrations do not cross schemas; roles properly scoped (DDL by `<context>_migrator`, DML by `<context>_app`); FORCE RLS on all new tables (via bulk migration + convention).
-6. **FE components**: No `bypassSecurityTrust*`, no `localStorage` for tokens, no innerHTML on user content.
-7. **Dependency audit**: `dotnet list package --vulnerable --include-transitive` returns 0 CRITICAL/HIGH. `npm audit --production` returns 0 CRITICAL/HIGH.
-8. **Defer to specialists**: Request `/angular-cop` for FE changes, `/dotnet-cop` for back-end changes before merge.
+6. **FE components**: No `bypassSecurityTrust*`, no `localStorage` for tokens, no innerHTML on user content, and bounded recursion in custom renderers.
+7. **Local gateways & desktop shells**: Global loopback `Origin`/`Host` guard covers all host-privileged routes, unauthenticated auth/pairing endpoints have dedicated rate limiting, and served HTML + Tauri/webview configs enforce `default-src 'self'` and `script-src 'self'` without inline scripts.
+8. **Dependency audit**: `dotnet list package --vulnerable --include-transitive` returns 0 CRITICAL/HIGH. `npm audit --production` / `pnpm audit --prod --audit-level=high` returns 0 CRITICAL/HIGH.
+9. **Defer to specialists**: Request `/angular-cop` for FE changes, `/dotnet-cop` for back-end changes before merge.

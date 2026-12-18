@@ -24,8 +24,10 @@ why-not-tooled: authorization, CSRF, rate limits, and what an error message may 
 Before a commit that changes auth, input handling, or error responses:
 
 - [ ] Authentication and authorization verified for the new path
+- [ ] Loopback-trusted APIs enforce `Origin` and `Host` checks globally at the auth boundary (not piecemeal per route) against cross-origin and DNS-rebinding attacks
 - [ ] CSRF protection enabled where the stack uses cookies
-- [ ] Rate limiting on new endpoints
+- [ ] Rate limiting on new endpoints, with strict dedicated limits on unauthenticated auth/pairing redemption routes
+- [ ] Served web apps and privileged desktop webviews (Tauri/Electron) emit a CSP with explicit `default-src` and `script-src` (no omitted script directives)
 - [ ] Error messages don't leak sensitive data
 - [ ] User input is validated at the boundary
 - [ ] Required secrets come from the environment or a secret manager and are checked at startup
