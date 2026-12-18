@@ -227,9 +227,9 @@ active and the PR is unmerged. Do not end the turn to wait for a fix you can mak
 background test or review is still running, or after `agent-harness goal wait`, is how you wait. See
 [Waiting for tests or reviews](#waiting-for-tests-or-reviews).
 
-- **Done.** The PR is merged, `agent-harness teardown-merged-worktree` has run (stage 13), and `agent-harness notify done`
-  has been sent. The worktree, branch and registry are gone, unless teardown printed a partial result, which is kept
-  until the rerun succeeds.
+- **Done.** The PR is merged and cleanup succeeded. For a registered goal, verify the teardown summary before
+  notifying success. A pending teardown leaves the goal at `merged`. If `ship-merge` returns 3 after the merge,
+  inspect the failure and rerun only the printed cleanup command when safe. Never retry the merge.
 - **Human-only blocker.** Escalate as described above, then the blocked path. Stop.
 - **No progress.** A full loop iteration (fix, review, CI, merge) produces no progress: the same Important finding and the same
   failure as the iteration before. The same non-review blocker with the same failure also counts. Escalate with

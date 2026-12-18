@@ -20,6 +20,11 @@ agent-harness ship-init <type> <scope> <desc> --goal "<goal text>"   # new goal
 agent-harness ship-init --adopt <pr>                                  # resume an existing PR
 ```
 
+For a PR already merged into the default branch, `--adopt` can recover an unregistered Codex checkout
+for teardown. It records only the existing clean checkout at the exact PR head, with no active goal or
+autonomy grant. An existing registry entry or goal file prevents adoption. Use this only for an authorized
+cleanup. Continue with stage 13 and verify the removal.
+
 - It creates a dedicated worktree and branch from the latest `origin/<base>`.
   - Orca-managed repo (`orca` on PATH and the repo is listed): created through `orca worktree create`.
   - Anywhere else: a sibling directory `<main>-wt/<slug>`.
@@ -286,6 +291,11 @@ blocker stops it. Do not add labels, post comments or create statuses to get pas
 
 ## 13. Teardown
 
+A successful merge leaves a registered goal at `merged` until teardown finishes. A partial cleanup makes
+`ship-merge` exit 3 with the recovery command. Inspect any retained snapshots and resolve the cause before
+retrying cleanup from the main checkout. A successful retry sets the goal to `done`. If the stop gate observes
+a merge outside this command, it requests teardown for the registered checkout before reporting completion.
+
 `ship-merge` runs this after a successful merge for a registered goal:
 
 ```bash
@@ -303,7 +313,9 @@ It acts only when every check passes, and re-runs the checks right before remova
 - the tree is clean, including untracked files;
 - when Orca-managed, there is no Orca activity within `worktreeIdleMinutes` (default 60);
 - the registry file name equals the slug of the PR head branch, the path has the ship-init layout (`<main>-wt/<slug>`,
-  or an Orca workspace path ending in `/<slug>`), and `status` is not `escalated` or `blocked`;
+  or an Orca workspace path ending in `/<slug>`). A registered Git checkout at
+  `~/.codex/worktrees/<four lowercase hex digits>/<main directory name>` also requires the recorded head
+  to equal the merged PR head. A confirmed merge supersedes a stale escalation. All local checks still apply.
 - Orca detection fails closed: a target under `*/orca/workspaces/*` while the repo is not Orca-managed, or an `orca`
   binary whose repo list fails, is a STOP.
 
