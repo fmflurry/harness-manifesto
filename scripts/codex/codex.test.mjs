@@ -243,3 +243,42 @@ test('require a linked checkout before edits even outside ship', t => {
   call({ hook_event_name:'Stop' });
   assert.equal(call(patch('x')), 'deny');
 });
+
+test('shared hook inspects native and shell destinations independently of the session checkout', t => {
+  const { home, cwd, run, env } = fixture(t);
+  const linked = path.join(home, 'linked');
+  const other = path.join(home, 'second');
+  run('git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init', '--allow-empty');
+  run('git', 'worktree', 'add', '-q', '--detach', linked);
+  run('git', 'init', '-q', other);
+  const call = (data, where = cwd) => {
+    const input = JSON.stringify({ hook_event_name:'PreToolUse', session_id:'one', cwd:where, ...data });
+    const text = execFileSync('bash', [path.join(repo, '.claude/hooks/worktree-guard.sh')], { cwd, env, input, encoding:'utf8' });
+    return text ? JSON.parse(text).hookSpecificOutput.permissionDecision : 'allow';
+  };
+  const write = file_path => ({ tool_name:'Write', tool_input:{ file_path } });
+  const shell = command => ({ tool_name:'Bash', tool_input:{ command } });
+  for (const name of ['Write','Edit','MultiEdit','NotebookEdit','Delete','StrReplace']) {
+    assert.equal(call({ tool_name:name, tool_input:{ file_path:'new/sub/file' } }), 'deny');
+    assert.equal(call({ tool_name:name, tool_input:{ file_path:'new/sub/file' } }, linked), 'allow');
+  }
+  assert.equal(call(write(path.join(home, 'scratch'))), 'allow');
+  assert.equal(call(write('../project/file'), linked), 'deny');
+  assert.equal(call(shell('git -C "' + linked + '" status > report.txt')), 'deny');
+  assert.equal(call(shell('git status 2>/dev/null')), 'allow');
+  assert.equal(call(shell('git diff --output=result')), 'deny');
+  assert.equal(call(shell('git worktree list --porcelain')), 'allow');
+  assert.equal(call(shell('cd "' + cwd + '" && node generate.js'), linked), 'deny');
+  assert.equal(call(shell('python3 -c "open(\'' + cwd + '/file\', \'w\')"'), linked), 'deny');
+  assert.equal(call(shell('echo hi > "$HOME/project/new"'), linked), 'deny');
+  assert.equal(call(shell('printf hi > generated.txt'), linked), 'allow');
+  assert.equal(call(shell('echo ok && cd "' + linked + '" && npm test')), 'allow');
+  call({ hook_event_name:'UserPromptSubmit', prompt:'[allow-main-edit]\nApply the change here' });
+  assert.equal(call(write('file')), 'allow');
+  assert.equal(call(write(path.join(other, 'file'))), 'deny');
+  assert.equal(call({ ...write('file'), session_id:'' }), 'deny');
+  const directory = path.join(home, '.agent-harness/main-edit');
+  const file = path.join(directory, fs.readdirSync(directory)[0]);
+  fs.utimesSync(file, 0, 0);
+  assert.equal(call(write('file')), 'deny');
+});
