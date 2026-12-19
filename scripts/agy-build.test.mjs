@@ -553,3 +553,37 @@ test('install-agy.sh handles global install, variant switch, local install, syml
     assert.deepEqual(fs.readdirSync(elsewhere), []);
   }
 });
+
+test('.agents/skills.json and root AGENTS.md expose workspace skills for Antigravity auto-discovery', () => {
+  const skillsConfigPath = path.join(repo, '.agents/skills.json');
+  assert.equal(fs.existsSync(skillsConfigPath), true, 'missing .agents/skills.json');
+  const skillsConfig = JSON.parse(fs.readFileSync(skillsConfigPath, 'utf8'));
+  assert.ok(Array.isArray(skillsConfig.entries) && skillsConfig.entries.length > 0);
+
+  const discovered = new Set();
+  for (const entry of skillsConfig.entries) {
+    assert.equal(typeof entry.path, 'string');
+    assert.equal(path.isAbsolute(entry.path), false, `entry path must be workspace-relative: ${entry.path}`);
+    const dir = path.join(repo, entry.path);
+    assert.equal(fs.existsSync(dir), true, `missing skill entry directory: ${entry.path}`);
+    const excluded = new Set(entry.exclude ?? []);
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!item.isDirectory() || excluded.has(item.name)) continue;
+      const skillFile = path.join(dir, item.name, 'SKILL.md');
+      assert.equal(fs.existsSync(skillFile), true, `missing SKILL.md in ${entry.path}/${item.name}`);
+      const { fm } = splitFrontmatter(fs.readFileSync(skillFile, 'utf8'));
+      assert.equal(unquote(fm.name), item.name, `name mismatch in ${entry.path}/${item.name}`);
+      assert.ok(unquote(fm.description).length > 0, `empty description in ${entry.path}/${item.name}`);
+      discovered.add(item.name);
+    }
+  }
+  assert.equal(discovered.has('ship'), true, 'ship skill must be discovered');
+  assert.equal(discovered.has('angular-cop'), true, 'angular-cop skill must be discovered');
+  assert.equal(discovered.has('setup-harness'), false, 'Cursor-only setup-harness must be excluded');
+
+  const agentsMdPath = path.join(repo, 'AGENTS.md');
+  assert.equal(fs.existsSync(agentsMdPath), true, 'missing root AGENTS.md');
+  const agentsMd = fs.readFileSync(agentsMdPath, 'utf8');
+  assert.ok(Buffer.byteLength(agentsMd, 'utf8') <= 24000, 'AGENTS.md exceeds 24000 bytes');
+  assert.match(agentsMd, /\.agents\/skills\.json/);
+});
