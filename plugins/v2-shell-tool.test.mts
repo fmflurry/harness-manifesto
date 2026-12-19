@@ -75,3 +75,30 @@ test("the V2 tool budget counts exploratory shell calls", async () => {
   await run("session.context", context);
   assert.match(context.system[0]?.text ?? "", /Exploratory budget hit/);
 });
+
+test("OpenCode checks shell and native writes before editing a primary checkout", async t => {
+  const directory = scratch();
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("git", ["init", "-q"], { cwd: directory });
+  const dir = path.join(directory, ".claude", "hooks");
+  fs.mkdirSync(dir, { recursive: true });
+  for (const file of ["worktree-guard.sh", "worktree-guard.mjs"]) {
+    fs.copyFileSync(path.join(import.meta.dirname, "../.claude/hooks", file), path.join(dir, file));
+  }
+  fs.writeFileSync(path.join(dir, "autonomy-git-guard.sh"), "exit 0\n");
+  const { ctx, run } = fakeContext(directory);
+  await autonomy.setup(ctx as never);
+  const sessionID = path.basename(directory);
+  const write = () => run("tool.execute.before", { tool: "write", sessionID, input: { filePath: "file" } });
+  await assert.rejects(write(), /linked worktree/);
+  await assert.rejects(run("tool.execute.before", { tool: "shell", sessionID, input: { command: "touch file" } }), /linked worktree/);
+  await assert.rejects(run("tool.execute.before", { tool: "apply_patch", sessionID, input: { patchText: "*** Add File: file" } }), /linked worktree/);
+  await run("session.prompt", { sessionID, prompt: { text: "[allow-main-edit]" } });
+  try {
+    await write();
+  } finally {
+    await run("session.prompt", { sessionID, prompt: { text: "Next task" } });
+  }
+  await assert.rejects(write(), /linked worktree/);
+});
