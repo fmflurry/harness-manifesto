@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness Manifesto · Worktree before edits</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf6ee;color:#192f2d;font:19px/1.49 system-ui,sans-serif}
+main{width:min(1100px,100%);margin:auto;padding:42px}
+header{border-top:4px solid #1d4940;padding-top:22px}
+small,.k{font-size:15px;letter-spacing:.11em;text-transform:uppercase;font-weight:700;color:#47675e}
+h1,h2,h3{font-family:Georgia,serif;font-weight:400;line-height:1.08;letter-spacing:-.03em}
+h1{font-size:clamp(42px,5.7vw,74px);margin:24px 0 18px;max-width:950px}
+h2{font-size:36px;margin:0 0 12px}h3{font-size:33px;margin:12px 0}
+p{margin:8px 0}header p{max-width:860px;font-size:22px}
+.flow,.checks{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:30px 0}
+article,section{padding:24px;background:#fffdf8;border:1px solid #dedacc;border-radius:18px}
+article{background:#e2e8eb;border:0}article:nth-child(2){background:#ffebc6;color:#633f16}article:last-child{background:#d7ecdf;color:#1c523a}
+article p,section p{font-size:18px}
+section{margin-bottom:20px}section.dark{background:#1d443e;color:white;border:0}
+.dark small{color:#bfdfcb}code{font: .92em ui-monospace,monospace;overflow-wrap:anywhere}
+.checks{margin:20px 0 0}.checks b{display:block;font:44px Georgia,serif}
+footer{padding-top:16px;border-top:1px solid #c8caba;color:#51655c;font-size:17px}
+@media(max-width:720px){main{padding:24px 16px}.flow,.checks{grid-template-columns:1fr}section,article{padding:19px}.checks b{display:inline;margin-right:.5em}}
+</style></head>
+<body><main>
+<header><div class="k">Harness Manifesto &nbsp; / &nbsp; 0.9.0 &nbsp; / &nbsp; Edit policy</div>
+<h1>Keep the main checkout clean</h1>
+<p>Even a one-file fix starts in a linked worktree. The check runs before tools write project files, whether or not a shipping goal exists.</p></header>
+<div class="flow">
+<article><small>01 · Inspect</small><h3>Read the project</h3><p>Inspect files, Git status and existing worktrees from the main checkout.</p></article>
+<article><small>02 · Isolate</small><h3>Choose a worktree</h3><p>Reuse the task’s linked checkout or create one. Switching branches in the main folder still leaves it exposed.</p></article>
+<article><small>03 · Edit</small><h3>Work there</h3><p>Apply patches, run generators and test in the linked checkout. Every file in a patch must pass.</p></article>
+</div>
+<section class="dark"><small>One explicit exception</small><h2>The user controls the scope</h2>
+<p>On supported hosts, start the prompt with <code>[allow-main-edit]</code> on its own line. The exception covers that session and repository until the next prompt, stop or four hours. Git and secret checks remain active.</p></section>
+<section><h2>Which directory gets the write?</h2>
+<p><strong>Blocked</strong> &nbsp; <code>git -C ../task status &gt; report.txt</code> from the primary checkout. The shell opens the output in the original directory.</p>
+<p><strong>Allowed</strong> &nbsp; <code>cd ../task &amp;&amp; git status &gt; report.txt</code> when <code>../task</code> is a linked worktree. Both the command and its output stay there.</p></section>
+<section><h2>What the hooks check</h2>
+<p>Native edit paths, patch and rename destinations, shell workdirs, direct path arguments and redirects. A path through a symlink is checked at its destination.</p></section>
+<footer>Tool hooks cannot see every file an arbitrary subprocess may open. Hosts without tool hooks receive the worktree rule as guidance.</footer>
+
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/settings-opencode  feat/harness-require-worktree  pr n/a. Status: complete.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">9m54s</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">9m54s (gaps over 5m excluded)</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">cursor 1, claude 0, opencode 0, agy 0, codex 0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr></table>
+<p style="margin:10px 0 0">Tools: Bash 4</p>
+<p style="margin:4px 0 0">Skills: none</p>
+<p style="margin:4px 0 0">Agents: main 0, generalPurpose 4</p>
+<p style="margin:4px 0 0">Failure tools: none. Durations: n/a.</p>
+</section>
+</main></body></html>

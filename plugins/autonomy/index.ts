@@ -124,7 +124,15 @@ export default Plugin.define({
         emitKpi(directory, ["guard_block", "guard=ask"]);
         throw new Error(ASK_DENIED);
       }
-      if (!isShellTool(tool)) return;
+      if (!isShellTool(tool)) {
+        if (!/^(edit|write|multiedit|patch|apply_patch|notebookedit|delete_file|write_file|edit_file)$/.test(tool ?? "")) return;
+        const reason = await bashGuardRejection(
+          { session_id: event.sessionID, hook_event_name: "PreToolUse", tool_name: tool, cwd: directory, tool_input: event.input },
+          opts, "worktree-guard.sh",
+        );
+        if (reason) throw new Error(reason);
+        return;
+      }
       const args = event.input as { command?: unknown; workdir?: unknown } | null;
       if (typeof args?.command !== "string") return;
       // Each OpenCode 2 shell call names its own workdir; the guards judge that checkout. The guard
@@ -142,6 +150,12 @@ export default Plugin.define({
       );
       if (reason) throw new Error(reason);
 
+      const isolated = await bashGuardRejection(
+        { session_id: event.sessionID, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: args.command }, cwd: where },
+        checkout, "worktree-guard.sh",
+      );
+      if (isolated) throw new Error(isolated);
+
       const visual = await visualReportRejection(
         { session_id: event.sessionID, tool_input: { command: args.command }, cwd: where },
         checkout,
@@ -149,8 +163,12 @@ export default Plugin.define({
       if (visual) throw new Error(visual);
     });
 
-    await ctx.session.hook("prompt", (event) => {
+    await ctx.session.hook("prompt", async (event) => {
       aborted.delete(event.sessionID);
+      await runHookText("worktree-guard.sh", {
+        hook_event_name: "UserPromptSubmit", session_id: event.sessionID, cwd: directory,
+        prompt: event.prompt?.text?.split("\n", 1)[0],
+      }, opts);
     });
 
     const controller = new AbortController();
@@ -169,6 +187,7 @@ export default Plugin.define({
           continue;
         }
         if (event.type !== "session.idle") continue;
+        if (sessionID) await runHookText("worktree-guard.sh", { hook_event_name: "Stop", session_id: sessionID }, opts);
 
         if (sessionID && !aborted.has(sessionID) && (await isAutonomous(sessionID)) && !(await isSubagentSession(sessionID))) {
           if (await runGate(sessionID)) continue;

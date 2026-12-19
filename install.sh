@@ -1381,7 +1381,8 @@ install_agent_harness_scripts() {
         local hook_dest="$TARGET_OPENCODE/scripts/agent-harness/hooks" hook
         mkdir -p "$hook_dest"
         # goal-state is not a hook: the others source it from their own folder.
-        for hook in autonomy-context autonomy-git-guard pr-visual-report cop-review-gate ship-stop-gate kpi-emit memory-lint goal-state; do
+        cp "$REPO_DIR/.claude/hooks/worktree-guard.mjs" "$hook_dest/"
+        for hook in worktree-guard autonomy-context autonomy-git-guard pr-visual-report cop-review-gate ship-stop-gate kpi-emit memory-lint goal-state; do
             cp "$REPO_DIR/.claude/hooks/$hook.sh" "$hook_dest/$hook.sh"
             chmod +x "$hook_dest/$hook.sh"
         done

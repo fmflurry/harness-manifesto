@@ -21,6 +21,11 @@ case "$SCRIPT" in
 esac
 
 case "$EVENT" in
+  beforeSubmitPrompt)
+    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce '{
+      session_id: (.conversation_id // ""), cwd: (.cwd // .workspace_roots[0] // ""),
+      hook_event_name: "UserPromptSubmit", prompt: (.prompt // "")
+    }' 2>/dev/null)" || allow_and_exit ;;
   beforeShellExecution)
     PAYLOAD="$(printf '%s' "$INPUT" | jq -ce '{
       session_id: (.conversation_id // ""), cwd: (.cwd // ""), hook_event_name: "PreToolUse",
@@ -133,6 +138,7 @@ ERR="$(cat "$ERR_FILE" 2>/dev/null)"
 rm -f "$ERR_FILE"
 
 case "$EVENT" in
+  beforeSubmitPrompt) printf '{"continue":true}\n'; exit 0 ;;
   sessionStart|sessionEnd|postToolUse)
     printf '{}\n'
     exit 0 ;;

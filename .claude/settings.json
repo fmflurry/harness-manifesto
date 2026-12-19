@@ -50,6 +50,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "bash ~/.claude/hooks/worktree-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
             "command": "bash ~/.claude/hooks/pre-tool-use.sh"
           }
         ]
@@ -139,6 +148,14 @@
       }
     ],
     "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/worktree-guard.sh"
+          }
+        ]
+      },
       {
         "matcher": "*",
         "hooks": [
@@ -232,6 +249,14 @@
       }
     ],
     "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/worktree-guard.sh"
+          }
+        ]
+      },
       {
         "hooks": [
           {

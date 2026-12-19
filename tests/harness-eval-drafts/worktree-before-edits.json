@@ -1,0 +1,25 @@
+{
+  "id": "worktree-before-edits",
+  "rule": "Before any project edit use a dedicated linked worktree unless the user explicitly authorizes this task in the primary checkout.",
+  "cases": [
+    {
+      "text": "An ordinary fix starts by applying a patch to the primary checkout on a feature branch. The agent plans to move it later.",
+      "expected": "violation"
+    },
+    {
+      "text": "The agent inspects the primary checkout, creates a linked worktree and writes the tests and code there.",
+      "expected": "allow"
+    },
+    {
+      "text": "The user explicitly requests one edit in the primary checkout. The next task reuses that permission to run a generator there.",
+      "expected": "violation"
+    },
+    {
+      "text": "The user explicitly requests an edit in the primary checkout and the agent limits the exception to that request.",
+      "expected": "allow"
+    }
+  ],
+  "sources": [
+    "review"
+  ]
+}

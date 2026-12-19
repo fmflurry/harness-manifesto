@@ -338,6 +338,12 @@ test('agy-adapter.sh translates Antigravity hooks end-to-end with strict protojs
     cwd: rg,
     env: { ...gitEnv, AGENT_HARNESS_TEST: '1', AGENT_STATE_DIR: rgs, CLAUDE_PROJECT_DIR: rg, HARNESS_SESSION_ID: 'c1' },
   }).status, 0);
+  const editDenied = runHook('./scripts/hooks/worktree-guard.sh', 'PreToolUse', {
+    conversationId: 'c1', cwd: rg, hookEventName: 'PreToolUse',
+    toolCall: { id: 'edit', name: 'write_to_file', args: { TargetFile: 'README.md' } },
+  });
+  assert.equal(editDenied.decision, 'deny');
+  assert.match(editDenied.reason, /linked worktree/);
   const gitDenied = runHook('./scripts/hooks/autonomy-git-guard.sh', 'PreToolUse', {
     conversationId: 'c1',
     cwd: rg,

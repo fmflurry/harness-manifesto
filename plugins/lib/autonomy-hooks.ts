@@ -90,12 +90,11 @@ export const runHook = async (name: string, stdin: unknown, opts: HookOptions): 
 const GUARD_HOOK = "autonomy-git-guard.sh";
 const VISUAL_HOOK = "pr-visual-report.sh";
 
-const guardFailure = (detail: string): string => `Blocked by git-guard: ${GUARD_HOOK} ${detail}.`;
-
 // Fail closed for the bash git guard. An empty successful run is allow.
 // ask is not allow: OpenCode can only let the command run or stop it.
-export const bashGuardRejection = async (stdin: unknown, opts: HookOptions): Promise<string | null> => {
-  const outcome = await runHookProcess(GUARD_HOOK, stdin, opts);
+export const bashGuardRejection = async (stdin: unknown, opts: HookOptions, hook = GUARD_HOOK): Promise<string | null> => {
+  const guardFailure = (detail: string): string => `Blocked by git-guard: ${hook} ${detail}.`;
+  const outcome = await runHookProcess(hook, stdin, opts);
   if (outcome.kind === "missing") return guardFailure("was not found");
   if (outcome.kind === "error") return guardFailure("failed to start");
   if (outcome.kind === "timeout") return guardFailure("timed out");
