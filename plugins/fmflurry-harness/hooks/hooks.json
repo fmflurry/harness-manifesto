@@ -3,6 +3,9 @@
   "hooks": {
     "preToolUse": [
       {
+        "command": "bash ${CURSOR_PLUGIN_ROOT}/hooks/scripts/cursor-adapter.sh ${CURSOR_PLUGIN_ROOT}/hooks/scripts/worktree-guard.sh preToolUse"
+      },
+      {
         "command": "bash ${CURSOR_PLUGIN_ROOT}/hooks/scripts/cursor-adapter.sh ${CURSOR_PLUGIN_ROOT}/hooks/scripts/pre-tool-use.sh preToolUse"
       },
       {
@@ -37,6 +40,9 @@
     ],
     "stop": [
       {
+        "command": "bash ${CURSOR_PLUGIN_ROOT}/hooks/scripts/cursor-adapter.sh ${CURSOR_PLUGIN_ROOT}/hooks/scripts/worktree-guard.sh stop"
+      },
+      {
         "command": "bash ${CURSOR_PLUGIN_ROOT}/hooks/scripts/cursor-adapter.sh ${CURSOR_PLUGIN_ROOT}/hooks/scripts/stop.sh stop"
       },
       {
@@ -57,6 +63,11 @@
       },
       {
         "command": "bash ${CURSOR_PLUGIN_ROOT}/hooks/scripts/cursor-adapter.sh ${CURSOR_PLUGIN_ROOT}/hooks/scripts/kpi-emit.sh sessionStart"
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "bash ${CURSOR_PLUGIN_ROOT}/hooks/scripts/cursor-adapter.sh ${CURSOR_PLUGIN_ROOT}/hooks/scripts/worktree-guard.sh beforeSubmitPrompt"
       }
     ],
     "sessionEnd": [

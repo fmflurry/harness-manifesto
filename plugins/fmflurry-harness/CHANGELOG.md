@@ -2,6 +2,11 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.9.0] - 2026-12-19
+
+- Require a linked worktree for project edits, including ordinary tasks outside the shipping workflow.
+- Check native edit targets, patches and shell working directories before execution.
+
 ## [0.8.2] - 2026-12-18
 
 - Report pending teardown after a merge and allow cleanup to resume without repeating the merge.
