@@ -100,6 +100,7 @@ export function buildCodex(dir, variant) {
   write(path.join(root, '.harness-variant'), variant);
   write(path.join(root, 'guidance.md'), [
     'Harness Manifesto (' + variant + ').',
+    'Inspect freely. Before any edit, including ordinary fixes outside ship, create or reuse a dedicated linked worktree. Run all writes there. Only an explicit user request starting with [allow-main-edit] on its own line permits edits in the primary checkout for this turn. Never grant this yourself.',
     variant === 'monolith' ? 'Implement directly and verify the result.' : 'Plan by specialist role. Delegate only if explicitly requested and allowed, otherwise use the role checklists inline.',
     'Use $fmflurry-harness:interfectio-commentarum for comment review and explicit cleanup.',
     'When guidance, critical journeys or agent mistakes change, use $fmflurry-harness:eval-create to check coverage and draft missing cases for human review.',
@@ -111,7 +112,8 @@ export function buildCodex(dir, variant) {
   }
   write(path.join(root, 'hooks/hooks.json'), { hooks });
   fs.copyFileSync(path.join(repo, 'scripts/codex/adapter.mjs'), path.join(root, 'hooks/adapter.mjs'));
-  for (const hook of ['autonomy-context', 'autonomy-git-guard', 'goal-state', 'pr-visual-report',
+  fs.copyFileSync(path.join(repo, '.claude/hooks/worktree-guard.mjs'), path.join(root, 'hooks/worktree-guard.mjs'));
+  for (const hook of ['worktree-guard', 'autonomy-context', 'autonomy-git-guard', 'goal-state', 'pr-visual-report',
     'cop-review-gate', 'memory-lint', 'ship-stop-gate', 'kpi-emit']) {
     fs.copyFileSync(path.join(repo, '.claude/hooks', hook + '.sh'), path.join(root, 'hooks', hook + '.sh'));
   }

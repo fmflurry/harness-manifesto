@@ -14,7 +14,7 @@ const env = { ...process.env, AGENT_HARNESS_TOOL: 'codex',
   CLAUDE_PROJECT_DIR: cwd, HARNESS_SESSION_ID: input.session_id || '' };
 delete env.OPENCODE_SESSION_ID;
 const tool = input.tool_name;
-const command = input.tool_input?.command ?? input.tool_input?.cmd ?? '';
+const command = typeof input.tool_input === 'string' ? input.tool_input : input.tool_input?.command ?? input.tool_input?.cmd ?? input.tool_input?.input ?? input.tool_input?.patchText ?? input.tool_input?.patch ?? '';
 const payload = {
   hook_event_name: event,
   session_id: input.session_id, cwd, tool_name: tool, tool_use_id: input.tool_use_id ?? input.call_id,
@@ -39,9 +39,11 @@ function guard() {
           !/^\.env\.(?:example|sample|template)$/i.test(base)) return deny('Edit private credentials outside the agent.');
     }
   }
-  if (tool !== 'Bash') return;
-  for (const script of ['autonomy-git-guard', 'pr-visual-report']) {
-    const response = run(script);
+  const guards = ['Bash', 'exec_command', 'shell'].includes(tool)
+    ? ['autonomy-git-guard', 'pr-visual-report', 'worktree-guard']
+    : ['worktree-guard'];
+  for (const script of guards) {
+    const response = run(script, script === 'worktree-guard' ? input : payload);
     if (!response) continue;
     const output = JSON.parse(response).hookSpecificOutput;
     // Codex does not implement "ask" and would proceed with the tool call.
@@ -50,6 +52,7 @@ function guard() {
   }
 }
 function handle() {
+  if (['SessionStart','UserPromptSubmit','Stop','SessionEnd'].includes(event)) run('worktree-guard', input);
   if (event === 'SessionStart' || event === 'UserPromptSubmit') {
     const context = run('autonomy-context');
     const file = event === 'SessionStart' ? 'guidance.md' : 'library/codex-comments.md';

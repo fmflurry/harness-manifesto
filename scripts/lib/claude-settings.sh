@@ -12,7 +12,7 @@ merge_agent_harness_settings() {
     fi
 
     local hook_name
-    for hook_name in autonomy-context autonomy-ask-guard autonomy-git-guard pr-visual-report orca-notify ship-stop-gate domain-rules cloud-session-bootstrap; do
+    for hook_name in worktree-guard autonomy-context autonomy-ask-guard autonomy-git-guard pr-visual-report orca-notify ship-stop-gate domain-rules cloud-session-bootstrap; do
         if [ ! -f "$TARGET_CLAUDE/hooks/$hook_name.sh" ]; then
             err "registered hook script is missing: $TARGET_CLAUDE/hooks/$hook_name.sh"
             exit 1
@@ -97,6 +97,9 @@ merge_agent_harness_settings() {
         | addhook("SessionStart"; ""; "bash " + $h + "/kpi-emit.sh")
         | addhook("PostToolUse"; ""; "bash " + $h + "/kpi-emit.sh")
         | addhook("UserPromptSubmit"; ""; "bash " + $h + "/autonomy-context.sh")
+        | addhook("UserPromptSubmit"; ""; "bash " + $h + "/worktree-guard.sh")
+        | addhook("Stop"; ""; "bash " + $h + "/worktree-guard.sh")
+        | addhook("PreToolUse"; "*"; "bash " + $h + "/worktree-guard.sh")
         | addhook("PreToolUse"; "AskUserQuestion"; "bash " + $h + "/autonomy-ask-guard.sh")
         | addhook("PreToolUse"; "Bash"; "bash " + $h + "/autonomy-git-guard.sh")
         | addhook("PreToolUse"; "Bash"; "bash " + $h + "/pr-visual-report.sh")

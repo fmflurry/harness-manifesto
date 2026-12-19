@@ -932,6 +932,21 @@ Le cycle de vie des deux variantes est [Comment une demande avance](#request-flo
 
 ---
 
+### Un worktree avant toute modification
+
+Vous pouvez examiner la copie principale. Avant la première écriture dans le projet, créez un worktree
+dédié avec `git worktree add -b <branche> <chemin> HEAD` ou réutilisez celui de la tâche. Pour une
+livraison, utilisez `agent-harness ship-init`. Lancez les tests et les générateurs dans ce worktree.
+
+Sur Codex, Claude Code, OpenCode et Cursor, l’utilisateur peut placer `[allow-main-edit]` seul en
+première ligne de sa demande pour autoriser une intervention dans la copie principale. Cet accord
+vaut uniquement pour ce dépôt et cette session. Il prend fin à la prochaine demande, à la fin du
+tour ou après quatre heures. Le mode autonome ne donne pas cette autorisation.
+
+Le contrôle examine les cibles explicites des outils et les commandes shell. Les commandes inconnues
+dans la copie principale sont bloquées par précaution. Un programme lancé dans un worktree peut
+toujours calculer ses propres chemins. La règle reste une consigne sur les clients sans hooks.
+
 <a id="autonomy-en"></a>
 
 ### Mode autonome

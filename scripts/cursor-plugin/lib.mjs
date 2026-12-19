@@ -281,6 +281,7 @@ export function sanitize(text, repoDir, repoName = 'settings-opencode') {
 }
 
 const HOOK_EVENT_MAP = {
+  UserPromptSubmit: 'beforeSubmitPrompt',
   PreToolUse: 'preToolUse',
   PostToolUse: 'postToolUse',
   Stop: 'stop',

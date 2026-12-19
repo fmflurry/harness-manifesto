@@ -15,6 +15,7 @@ const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const CURSOR_ONLY_SKILLS = new Set(['setup-harness']);
 const READONLY_TOOLS = ['read_file', 'run_command', 'search_web', 'send_message'];
 const AGY_HOOK_SCRIPTS = [
+  'worktree-guard.sh',
   'pre-tool-use.sh',
   'rtk-rewrite.sh',
   'prefer-code-memory.sh',
@@ -201,7 +202,7 @@ export function agyHooksJson() {
       PreToolUse: [
         {
           matcher: '*',
-          hooks: [adapterCmd('pre-tool-use.sh', 'PreToolUse')],
+          hooks: [adapterCmd('worktree-guard.sh', 'PreToolUse'), adapterCmd('pre-tool-use.sh', 'PreToolUse')],
         },
         {
           matcher: 'run_command',
@@ -319,6 +320,7 @@ function build({ variant, out }) {
 
     const hooks = agyHooksJson();
     write(out, 'hooks.json', `${JSON.stringify(hooks, null, 2)}\n`);
+    write(out, 'scripts/hooks/worktree-guard.mjs', read(path.join(repoDir, '.claude/hooks/worktree-guard.mjs')));
     write(out, 'scripts/hooks/agy-adapter.sh', read(path.join(repoDir, 'scripts/agy/agy-adapter.sh')), 0o755);
     for (const script of [...AGY_HOOK_SCRIPTS, ...AGY_HELPER_SCRIPTS]) {
       write(out, `scripts/hooks/${script}`, portableAgyHookScript(read(path.join(repoDir, '.claude/hooks', script))), 0o755);
