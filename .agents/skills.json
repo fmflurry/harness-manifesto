@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "path": "skills",
+      "exclude": ["setup-harness"]
+    },
+    {
+      "path": "variants/monolith/skills"
+    }
+  ]
+}
