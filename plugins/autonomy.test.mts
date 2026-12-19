@@ -171,6 +171,9 @@ test("shell tool rejects a pull request body without a visual report", async () 
   const directory = path.join(root, "proj");
   const hooks = path.join(directory, ".claude", "hooks");
   fs.mkdirSync(hooks, { recursive: true });
+  for (const file of ["worktree-guard.sh", "worktree-guard.mjs"]) {
+    fs.copyFileSync(path.join(repo, ".claude/hooks", file), path.join(hooks, file));
+  }
   fs.copyFileSync(path.join(repo, ".claude/hooks/pr-visual-report.sh"), path.join(hooks, "pr-visual-report.sh"));
   fs.writeFileSync(path.join(hooks, "autonomy-git-guard.sh"), "exit 0\n");
   const { ctx, run } = fakeContext(directory);
