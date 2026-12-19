@@ -93,6 +93,8 @@ test('Codex runs shared guards, scopes goals and never sends content to KPI logs
   assert.equal(pre('gh pr create --body "missing report"'), 'deny');
   assert.equal(pre('agent-harness worktree-rm /x --confirmed'), 'deny');
   assert.equal(pre('*** Update File: README.md\n*** Move to: src/.env.local', 'apply_patch'), 'deny');
+  assert.equal(pre('*** Add File: .env.example', 'apply_patch'), 'deny');
+  call('UserPromptSubmit', {prompt:'[allow-main-edit]'});
   assert.equal(pre('*** Add File: .env.example', 'apply_patch'), undefined);
   assert.equal(run(cli, 'autonomy','status'), 'autonomy: off');
   assert.deepEqual(call('Stop'), {});
@@ -192,4 +194,52 @@ test('native CLI install, upgrade, offline evaluation and removal', {
   assert.equal(read(personal), '{"hooks":{}}');
   assert.match(read(config), /model = "user-model"/);
   assert.doesNotMatch(read(config), /harness-manifesto/);
+});
+
+test('require a linked checkout before edits even outside ship', t => {
+  const { home, cwd, run, env } = fixture(t);
+  const root = buildCodex(path.join(home, 'guard'), 'monolith');
+  const linked = path.join(home, 'linked tree');
+  run('git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init', '--allow-empty');
+  run('git', 'worktree', 'add', '-q', '--detach', linked);
+  const call = (data, where = cwd, session = 'thread-1') => {
+    const input = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: session, cwd: where, ...data });
+    const text = execFileSync(process.execPath, [path.join(root, 'hooks/adapter.mjs')], { cwd, env, input, encoding:'utf8' });
+    return text && JSON.parse(text).hookSpecificOutput?.permissionDecision;
+  };
+  const patch = file => ({ tool_name:'apply_patch', tool_input:{ input:'*** Begin Patch\n*** Add File: ' + file + '\n+x\n*** End Patch' } });
+  const shell = (command, workdir) => ({ tool_name:'Bash', tool_input:{ command, workdir } });
+  const prompt = text => call({ hook_event_name:'UserPromptSubmit', prompt:text });
+  assert.equal(call(patch('new/file')), 'deny');
+  assert.equal(call(patch('new/file'), linked), '');
+  assert.equal(call(patch(path.join(linked, 'nested/new'))), '');
+  assert.equal(call(patch('a\n*** Move to: ' + path.join(cwd, 'b')), linked), 'deny');
+  assert.equal(call(patch('a\n*** Update File: ' + path.join(cwd, 'b')), linked), 'deny');
+  fs.symlinkSync(cwd, path.join(linked, 'primary'), 'dir');
+  assert.equal(call(patch('primary/new/file'), linked), 'deny');
+  for (const command of ['git apply saved.patch', 'echo hi > README', 'python3 -c "open(\'x\', \'w\')"',
+    'git status && npm run generate', 'sed -i s/a/b/ a', 'git switch -c topic', 'touch new', 'git restore .']) {
+    assert.equal(call(shell(command)), 'deny', command);
+  }
+  assert.equal(call(shell('git status && git diff --stat | head')), '');
+  assert.equal(call(shell('git worktree add ../topic -b topic')), '');
+  assert.equal(call(shell('agent-harness ship-init feat demo example')), '');
+  assert.equal(call(shell('touch new', linked)), '');
+  assert.equal(call(shell('touch new', cwd), linked), 'deny');
+  assert.equal(call(shell('cd "' + linked + '" && touch new')), '');
+  assert.equal(call(shell('git -C "' + cwd + '" apply saved.patch'), linked), 'deny');
+  assert.equal(call(shell('echo hi > "' + cwd + '/new"'), linked), 'deny');
+  assert.equal(call(shell('touch primary/file'), linked), 'deny');
+  prompt('Ship this change. A quote says [allow-main-edit]');
+  assert.equal(call(patch('x')), 'deny');
+  prompt('[allow-main-edit]\nEdit this checkout');
+  assert.equal(call(patch('x')), '');
+  assert.equal(call(patch('x'), cwd, 'thread-2'), 'deny');
+  assert.equal(call(patch('.env')), 'deny');
+  assert.equal(call(shell('git push origin HEAD:master')), 'deny');
+  prompt('Next change');
+  assert.equal(call(patch('x')), 'deny');
+  prompt('[allow-main-edit]');
+  call({ hook_event_name:'Stop' });
+  assert.equal(call(patch('x')), 'deny');
 });
