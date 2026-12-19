@@ -111,7 +111,9 @@ out="$(printf '%s' "$payload" | AGENT_HARNESS_TEST=1 AGENT_STATE_DIR="$rgs" CLAU
 check "unreviewed active goal: push denied through the cursor adapter" "$(jq -r .permission <<<"$out")" "deny"
 check "unreviewed active goal: cursor denial names the review" "$(jq -r '.user_message | test("review"; "i")' <<<"$out")" "true"
 
-payload="$(jq -nc --arg d "$rg" '{cwd:$d,conversation_id:"worktree-test",tool_name:"Write",tool_input:{file_path:"test"}}')"
+checkout="$rg"
+if command -v cygpath >/dev/null; then checkout="$(cygpath -m "$rg")"; fi
+payload="$(jq -nc --arg d "$checkout" '{cwd:$d,conversation_id:"worktree-test",tool_name:"Write",tool_input:{file_path:"test"}}')"
 out="$(printf '%s' "$payload" | HOME="$work" adapter worktree-guard.sh preToolUse)"
 check "Cursor requires a linked worktree" "$(jq -r .permission <<<"$out")" "deny"
 printf '%s' "$payload" | jq '.prompt="[allow-main-edit]"' | HOME="$work" adapter worktree-guard.sh beforeSubmitPrompt >/dev/null
