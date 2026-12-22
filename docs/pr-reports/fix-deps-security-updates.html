@@ -34,7 +34,7 @@ footer{color:#544c40;font-size:16px}
 </section>
 <h2>Ce qui change à l’installation</h2>
 <p>Dans <code>package.json</code>, <code>cross-spawn</code> passe en 7.1.2 et <code>tar</code> en 8.1.12. La mise à jour d’Effect retire <code>toml</code>. Le retrait d’<code>opencode-cursor-auth</code> élimine Zod 3.</p>
-<p><code>opencode.jsonc</code> ne demande plus <code>opencode-skill-creator</code>. Une résolution séparée de ce plugin réintroduisait 9 des 41 CVE. Les plugins locaux restent actifs.</p>
+<p><code>opencode.jsonc</code> ne demande plus <code>opencode-skill-creator</code>. Une résolution séparée de ce plugin réintroduisait 9 des 41 CVE. Les plugins locaux restent actifs. La modification de la configuration partagée entraîne le passage du plugin Cursor à la version 0.9.1.</p>
 <section>
 <article><h2>410 tests réussis</h2><p>Node 22 sous Linux. Six tests ignorés pour Windows, PowerShell ou Vibe. TypeScript strict et les essais de chargement des SDK passent.</p></article>
 <article><h2>Chaque PR et chaque lundi</h2><p>Le workflow <code>dependency-audit.yml</code> vérifie séparément npm et Bun. Chaque tâche échoue dès qu’un avis de sécurité est détecté.</p></article>
@@ -43,11 +43,11 @@ footer{color:#544c40;font-size:16px}
 
 <section id="kpi-metrics" style="margin-top:28px">
 <h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
-<p style="margin:0 0 10px;color:#57534e">fmflurry/harness-manifesto  fix/deps-security-updates  pr n/a. Status: partial. Coverage: no session events for branch.</p>
-<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">2m33s</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">2m33s (gaps over 5m excluded)</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr></table>
-<p style="margin:10px 0 0">Tools: N/A</p>
-<p style="margin:4px 0 0">Skills: N/A</p>
-<p style="margin:4px 0 0">Agents: N/A</p>
-<p style="margin:4px 0 0">Failure tools: N/A. Durations: n/a.</p>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/harness-manifesto  fix/deps-security-updates  pr 102. Status: complete.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">43m32s</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">13m56s (gaps over 5m excluded)</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">cursor 1, claude 0, opencode 0, agy 0, codex 0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">2</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">2</td></tr></table>
+<p style="margin:10px 0 0">Tools: Bash 2</p>
+<p style="margin:4px 0 0">Skills: none</p>
+<p style="margin:4px 0 0">Agents: main 0, generalPurpose 2</p>
+<p style="margin:4px 0 0">Failure tools: none. Durations: n/a.</p>
 </section>
 </body></html>
