@@ -602,7 +602,7 @@ Six sujets câblés dans un fichier :
 3. `agent` : 26 définitions (prompt + allowlist d'outils). Aucun agent ne pose `model`, et le fichier n'a pas de `model` au niveau racine. Chaque agent utilise le modèle de la session — voir [Changer de modèles](#modeles-fr).
 4. `command` : mappe `/<name>` -> template + sous-agent + `subtask` ; **21** entrées sont épinglées ici.
 5. `mcp` : six serveurs — `code-memory` activé ; `context7`, `blender`, `wallaby`, `Figma`, `smartbear-swagger` désactivés par défaut. Les perms `code-memory_*` sont pré-autorisées pour chaque sous-agent.
-6. `plugins` : le plugin npm `opencode-skill-creator`. OpenCode 2 charge seul les dossiers de plugins locaux sous `plugins/`.
+6. La liste `plugins` est vide. OpenCode 2 charge automatiquement les plugins locaux depuis `plugins/`.
 
 `dcp.jsonc` est le stub de config du plugin externe optionnel Dynamic Context Pruning.
 
@@ -819,7 +819,7 @@ Recomptés le **2026-11-06** : `skills/*/SKILL.md` compte **80** skills. Les gro
 
 Les ensembles PostgreSQL et Playwright sont des **playbooks projet spécifiques à gc.platform**, pas des skills généralistes — lisez-les à côté de l'agent `postgres-dba`. `/e2e` et `e2e-runner` ne supposent pas cette stack. Ils lisent `e2e.json` ou découvrent la commande de démarrage, les ports et le runner (`skills/e2e`). Chargez `playwright-e2e-authoring` et `playwright-e2e-review` seulement quand cet override les nomme. Un projet pose `"enabled": false` pour se désinscrire. Les consommateurs qui ne veulent pas les playbooks omettent ces deux skills au vendoring.
 
-`skill-creator` est un skill runtime seulement : il est git-ignoré (`skills/skill-creator/`) et jamais synchronisé. `opencode-skill-creator` (npm) fournit la même capacité au runtime.
+`skill-creator` est un skill runtime seulement : il est git-ignoré (`skills/skill-creator/`) et jamais synchronisé.
 
 <a id="instructions-en"></a>
 
@@ -838,14 +838,13 @@ Deux fichiers d'instructions de premier niveau, des rôles distincts :
 
 ### Plugins et hooks
 
-Les plugins sont des dossiers OpenCode 2 construits avec `@opencode/plugin@2.2.7` (`plugins/<nom>/index.ts`, `Plugin.define`). OpenCode charge chaque dossier de `plugins/` ; `plugins` dans `opencode.jsonc` ne nomme que le plugin npm `opencode-skill-creator`.
+Les plugins sont des dossiers OpenCode 2 construits avec `@opencode/plugin@2.2.7` (`plugins/<nom>/index.ts`, `Plugin.define`). OpenCode charge chaque dossier de `plugins/`.
 
 - `plugins/secret-file-guard/index.ts` — bloque dur l'accès `read`/`bash` aux fichiers `.env` porteurs de secret ; `.env.example`/`.sample`/`.template` restent lisibles.
 - `plugins/mistral-affinity/index.ts` — attache un en-tête `x-affinity` stable aux appels fournisseur Mistral / compatibles Mistral, pour l'affinité de cache.
 - `plugins/tool-budget/index.ts` — pousse le modèle vers la vérification plutôt que l'exploration via le prompt système (ne bloque jamais un appel d'outil).
 - `plugins/code-memory/index.ts` + `plugins/code-memory-lib/` — nudges auto-retrieve / auto-learn de CodeMemory (no-op quand la CLI `code-memory` est absente).
 - `plugins/lib/` (with `plugins/lib/kdco-primitives/`) — utilitaires partagés (mutex, shell, détection de terminal, résolveur de project-id, types).
-- `opencode-skill-creator` _(npm externe, déclaré dans `opencode.jsonc › plugin`)_ — échafaudage et benchmark de skills.
 - `plugins/kpi/index.ts` — côté OpenCode du journal KPI. Enregistre les bornes de session, les noms de skills, les types de sous-agents et les résultats d'outils.
 - `plugins/autonomy/index.ts` — côté OpenCode du mode autonome. Voir [Mode autonome](#autonomy-en).
 - `plugins/domain-rules/index.ts` — éteint tant que `.harness-local/domain-rules.json` ne l'active pas. Tourne avant write, edit, patch et multiedit.
@@ -1234,7 +1233,7 @@ Le fichier orchestre six choses:
 3. `agent`: definitions des sous-agents (prompt + outils autorises). Aucun agent ne pose `model`, et le fichier n'a pas de `model` au niveau racine. Chacun utilise le modele de la session.
 4. `command`: mappe `/<name>` -> template + sous-agent + `subtask`; **21** entrees epinglees.
 5. `mcp`: six serveurs — `code-memory` actif; `context7`, `blender`, `wallaby`, `Figma`, `smartbear-swagger` desactives par defaut. Perms `code-memory_*` pre-allowlistees pour chaque sous-agent.
-6. `plugins` : le plugin npm `opencode-skill-creator`. OpenCode 2 charge seul les dossiers de plugins locaux sous `plugins/`.
+6. La liste `plugins` est vide. OpenCode 2 charge automatiquement les plugins locaux depuis `plugins/`.
 
 `dcp.jsonc` est le stub de config du plugin externe optionnel Dynamic Context Pruning.
 
@@ -1393,14 +1392,13 @@ Deux fichiers d'instructions distincts: le **`CLAUDE.md` racine** (guidelines co
 
 ### Plugins & hooks
 
-Les plugins sont des dossiers OpenCode 2 construits avec `@opencode/plugin@2.2.7` (`plugins/<nom>/index.ts`, `Plugin.define`). OpenCode charge chaque dossier de `plugins/` ; `plugins` dans `opencode.jsonc` ne nomme que le plugin npm `opencode-skill-creator`.
+Les plugins sont des dossiers OpenCode 2 construits avec `@opencode/plugin@2.2.7` (`plugins/<nom>/index.ts`, `Plugin.define`). OpenCode charge chaque dossier de `plugins/`.
 
 - `plugins/secret-file-guard/index.ts` — bloque l'acces `read`/`bash` aux `.env` porteurs de secret; `.env.example`/`.sample`/`.template` restent lisibles.
 - `plugins/mistral-affinity/index.ts` — header `x-affinity` stable pour l'affinite de cache Mistral.
 - `plugins/tool-budget/index.ts` — pousse la verification plutot que l'exploration (ne bloque jamais).
 - `plugins/code-memory/index.ts` + `plugins/code-memory-lib/` — nudges auto-retrieve / auto-learn CodeMemory (no-op sans CLI).
 - `plugins/lib/` (with `plugins/lib/kdco-primitives/`) — utilities partages.
-- `opencode-skill-creator` _(npm externe)_ — scaffolding et benchmark de skills.
 - `plugins/kpi/index.ts` — côté OpenCode du journal KPI.
 - `plugins/autonomy/index.ts` — côté OpenCode du mode autonome. Voir [Mode autonome](#autonomy-fr).
 - `plugins/domain-rules/index.ts` — éteint tant que `.harness-local/domain-rules.json` ne l'active pas.

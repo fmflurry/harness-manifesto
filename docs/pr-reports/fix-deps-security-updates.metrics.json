@@ -1,0 +1,55 @@
+{
+  "feature": {
+    "repo": "fmflurry/harness-manifesto",
+    "branch": "fix/deps-security-updates",
+    "pr": 102
+  },
+  "prs": [
+    102
+  ],
+  "wall_ms": 2612000,
+  "active_ms": 836000,
+  "idle_gap_min": 5,
+  "sessions": {
+    "cursor": 1,
+    "claude": 0,
+    "opencode": 0,
+    "agy": 0,
+    "codex": 0
+  },
+  "tools": [
+    {
+      "name": "Bash",
+      "count": 2
+    }
+  ],
+  "skills": [],
+  "agents": [
+    {
+      "name": "main",
+      "calls": 0
+    },
+    {
+      "name": "generalPurpose",
+      "calls": 2
+    }
+  ],
+  "tool_failures": 0,
+  "failure_tools": [],
+  "duration_ms": null,
+  "guard_blocks": 0,
+  "guards": {},
+  "review_rounds": 2,
+  "fix_rounds": 2,
+  "tokens": null,
+  "tokens_known": 0,
+  "events": 42,
+  "first_ts": "2026-12-22T10:15:26Z",
+  "last_ts": "2026-12-22T10:58:58Z",
+  "partial": false,
+  "coverage": {
+    "collected": true,
+    "reason": null,
+    "warnings": []
+  }
+}

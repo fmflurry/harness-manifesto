@@ -625,7 +625,7 @@ Six concerns wired in one file:
 3. `agent`: 26 definitions (prompt + tool allowlist). No agent sets `model`, and the file sets no top-level `model`. Each agent uses the session model — see [Changing models](#changing-models).
 4. `command`: maps `/<name>` -> template + sub-agent + `subtask`; **21** entries are pinned here.
 5. `mcp`: six servers — `code-memory` enabled; `context7`, `blender`, `wallaby`, `Figma`, `smartbear-swagger` disabled by default. `code-memory_*` perms are pre-allowlisted for every subagent.
-6. `plugins`: the npm plugin `opencode-skill-creator`. OpenCode 2 loads the local plugin folders under `plugins/` on its own.
+6. `plugins` is empty. OpenCode 2 automatically loads local plugins from `plugins/`.
 
 `dcp.jsonc` is the config stub for the optional external Dynamic Context Pruning plugin.
 
@@ -842,7 +842,7 @@ Recounted **2026-11-06**: `skills/*/SKILL.md` is **80** skills. The groups below
 
 The PostgreSQL and Playwright sets are **gc.platform-specific project playbooks**, not general-purpose skills — read them alongside the `postgres-dba` agent. `/e2e` and `e2e-runner` do not assume that stack. They read `e2e.json` or discover the start command, ports, and runner (`skills/e2e`). Load `playwright-e2e-authoring` and `playwright-e2e-review` only when that override names them. A project sets `"enabled": false` to opt out. Consumers that do not want the playbooks omit those two skills when vendoring.
 
-`skill-creator` is a runtime-only skill: it is git-ignored (`skills/skill-creator/`) and never synced. `opencode-skill-creator` (npm) provides the same capability at runtime.
+`skill-creator` is a runtime-only skill: it is git-ignored (`skills/skill-creator/`) and never synced.
 
 <a id="instructions-en"></a>
 
@@ -861,14 +861,13 @@ Two top-level instruction files, distinct jobs:
 
 ### Plugins & hooks
 
-The plugins are OpenCode 2 folder plugins built with `@opencode/plugin@2.2.7` (`plugins/<name>/index.ts`, `Plugin.define`). OpenCode loads every folder in `plugins/`; `plugins` in `opencode.jsonc` names only the npm plugin `opencode-skill-creator`.
+The plugins are OpenCode 2 folder plugins built with `@opencode/plugin@2.2.7` (`plugins/<name>/index.ts`, `Plugin.define`). OpenCode loads every folder in `plugins/`.
 
 - `plugins/secret-file-guard/index.ts` — hard-blocks `read`/`bash` access to secret-bearing `.env` files; `.env.example`/`.sample`/`.template` stay readable.
 - `plugins/mistral-affinity/index.ts` — attaches a stable `x-affinity` header to Mistral / Mistral-compatible provider calls for cache affinity.
 - `plugins/tool-budget/index.ts` — nudges the model toward verification over exploration via the system prompt (never blocks a tool call).
 - `plugins/code-memory/index.ts` + `plugins/code-memory-lib/` — CodeMemory auto-retrieve / auto-learn nudges (no-op when the `code-memory` CLI is absent).
 - `plugins/lib/` (with `plugins/lib/kdco-primitives/`) — shared utilities (mutex, shell, terminal-detect, project-id resolver, types).
-- `opencode-skill-creator` _(external npm, declared in `opencode.jsonc › plugin`)_ — skill scaffolding and benchmarking.
 - `plugins/kpi/index.ts` — OpenCode side of the KPI journal. Records session boundaries, skill names, subagent types, and tool results.
 - `plugins/autonomy/index.ts` — OpenCode side of autonomous mode. See [Autonomous mode](#autonomy-en).
 - `plugins/domain-rules/index.ts` — off unless `.harness-local/domain-rules.json` opts in. Runs before write, edit, patch, and multiedit.
@@ -1266,7 +1265,7 @@ Le fichier orchestre six choses:
 3. `agent`: definitions des sous-agents (prompt + outils autorises). Aucun agent ne pose `model`, et le fichier n'a pas de `model` au niveau racine. Chacun utilise le modele de la session.
 4. `command`: mappe `/<name>` -> template + sous-agent + `subtask`; **21** entrees epinglees.
 5. `mcp`: six serveurs — `code-memory` actif; `context7`, `blender`, `wallaby`, `Figma`, `smartbear-swagger` desactives par defaut. Perms `code-memory_*` pre-allowlistees pour chaque sous-agent.
-6. `plugins` : le plugin npm `opencode-skill-creator`. OpenCode 2 charge seul les dossiers de plugins locaux sous `plugins/`.
+6. La liste `plugins` est vide. OpenCode 2 charge automatiquement les plugins locaux depuis `plugins/`.
 
 `dcp.jsonc` est le stub de config du plugin externe optionnel Dynamic Context Pruning.
 
@@ -1425,14 +1424,13 @@ Deux fichiers d'instructions distincts: le **`CLAUDE.md` racine** (guidelines co
 
 ### Plugins & hooks
 
-Les plugins sont des dossiers OpenCode 2 construits avec `@opencode/plugin@2.2.7` (`plugins/<nom>/index.ts`, `Plugin.define`). OpenCode charge chaque dossier de `plugins/` ; `plugins` dans `opencode.jsonc` ne nomme que le plugin npm `opencode-skill-creator`.
+Les plugins sont des dossiers OpenCode 2 construits avec `@opencode/plugin@2.2.7` (`plugins/<nom>/index.ts`, `Plugin.define`). OpenCode charge chaque dossier de `plugins/`.
 
 - `plugins/secret-file-guard/index.ts` — bloque l'acces `read`/`bash` aux `.env` porteurs de secret; `.env.example`/`.sample`/`.template` restent lisibles.
 - `plugins/mistral-affinity/index.ts` — header `x-affinity` stable pour l'affinite de cache Mistral.
 - `plugins/tool-budget/index.ts` — pousse la verification plutot que l'exploration (ne bloque jamais).
 - `plugins/code-memory/index.ts` + `plugins/code-memory-lib/` — nudges auto-retrieve / auto-learn CodeMemory (no-op sans CLI).
 - `plugins/lib/` (with `plugins/lib/kdco-primitives/`) — utilities partages.
-- `opencode-skill-creator` _(npm externe)_ — scaffolding et benchmark de skills.
 - `plugins/kpi/index.ts` — côté OpenCode du journal KPI.
 - `plugins/autonomy/index.ts` — côté OpenCode du mode autonome. Voir [Mode autonome](#autonomy-fr).
 - `plugins/domain-rules/index.ts` — éteint tant que `.harness-local/domain-rules.json` ne l'active pas.
