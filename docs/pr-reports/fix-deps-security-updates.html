@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness Manifesto · Sécurité des dépendances</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:52px 5%;max-width:1220px;background:#faf6ee;color:#332f27;font:18px/1.5 system-ui,sans-serif}
+header,footer{border-top:1px solid #c9c0ab;padding-top:18px}
+small{font:700 14px system-ui;letter-spacing:2px;color:#625844;text-transform:uppercase}
+h1,h2,strong{font-family:Georgia,serif;font-weight:normal;line-height:1.1}
+h1{font-size:clamp(36px,5vw,62px);letter-spacing:-1px;margin:26px 0 14px}
+h2{font-size:29px;margin:0 0 15px}
+p{margin:10px 0}code{font:0.91em monospace;overflow-wrap:anywhere}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:28px 0}
+article{background:#fffcf6;border:1px solid #d9cfbc;border-radius:17px;padding:26px}
+strong{font-size:75px;display:block;margin:10px 0}
+.before{color:#8d3c28}.after{color:#215841;background:#edf3e8;border-color:#c5d6be}
+.bar{margin:18px 0;height:12px;border-radius:6px;background:linear-gradient(to right,#833123 2.44%,#bc6740 2.44% 80.49%,#d1a153 80.49% 97.56%,#ded4c5 97.56%)}
+.after .bar{background:#437b5d}
+footer{color:#544c40;font-size:16px}
+@media(max-width:720px){body{padding:25px 5%;font-size:16px}section{grid-template-columns:1fr}article{padding:20px}}
+</style>
+</head>
+<body>
+<header><small>Harness Manifesto · Sécurité des dépendances</small>
+<h1>Les deux verrous passent l’audit</h1>
+<p>Les mêmes 41 CVE touchaient 10 paquets dans <code>package-lock.json</code> et <code>bun.lock</code>.</p></header>
+<section>
+<article class="before"><small>Avant · f8d8170</small><strong>41 CVE</strong><div class="bar"></div>
+<p>1 critique, 32 élevées, 7 modérées et 1 faible. La faille critique concernait le lancement de commandes Windows par <code>cross-spawn</code>.</p></article>
+<article class="after"><small>Après · npm et Bun</small><strong>0 alerte</strong><div class="bar"></div>
+<p>Les audits complets et ceux de production passent sur les versions verrouillées. Les deux installateurs ont été testés sans scripts d’installation.</p></article>
+</section>
+<h2>Ce qui change à l’installation</h2>
+<p>Dans <code>package.json</code>, <code>cross-spawn</code> passe en 7.1.2 et <code>tar</code> en 8.1.12. La mise à jour d’Effect retire <code>toml</code>. Le retrait d’<code>opencode-cursor-auth</code> élimine Zod 3.</p>
+<p><code>opencode.jsonc</code> ne demande plus <code>opencode-skill-creator</code>. Une résolution séparée de ce plugin réintroduisait 9 des 41 CVE. Les plugins locaux restent actifs.</p>
+<section>
+<article><h2>410 tests réussis</h2><p>Node 22 sous Linux. Six tests ignorés pour Windows, PowerShell ou Vibe. TypeScript strict et les essais de chargement des SDK passent.</p></article>
+<article><h2>Chaque PR et chaque lundi</h2><p>Le workflow <code>dependency-audit.yml</code> vérifie séparément npm et Bun. Chaque tâche échoue dès qu’un avis de sécurité est détecté.</p></article>
+</section>
+<footer><small>Compatibilité à surveiller</small><p>Six versions transitives sont imposées en attendant les mises à jour des SDK. La validation locale couvre Linux. Les utilisateurs qui chargeaient eux-mêmes le plugin Cursor doivent vérifier leur configuration.</p></footer>
+
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/harness-manifesto  fix/deps-security-updates  pr n/a. Status: partial. Coverage: no session events for branch.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">2m33s</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">2m33s (gaps over 5m excluded)</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr></table>
+<p style="margin:10px 0 0">Tools: N/A</p>
+<p style="margin:4px 0 0">Skills: N/A</p>
+<p style="margin:4px 0 0">Agents: N/A</p>
+<p style="margin:4px 0 0">Failure tools: N/A. Durations: n/a.</p>
+</section>
+</body></html>

@@ -1,0 +1,41 @@
+{
+  "feature": {
+    "repo": "fmflurry/harness-manifesto",
+    "branch": "fix/deps-security-updates",
+    "pr": null
+  },
+  "prs": [],
+  "wall_ms": 153000,
+  "active_ms": 153000,
+  "idle_gap_min": 5,
+  "sessions": {
+    "cursor": null,
+    "claude": null,
+    "opencode": null,
+    "agy": null,
+    "codex": null
+  },
+  "tools": [],
+  "skills": [],
+  "agents": [],
+  "tool_failures": null,
+  "failure_tools": [],
+  "duration_ms": null,
+  "guard_blocks": 0,
+  "guards": {},
+  "review_rounds": 0,
+  "fix_rounds": 0,
+  "tokens": null,
+  "tokens_known": 0,
+  "events": 7,
+  "first_ts": "2026-12-22T10:15:26Z",
+  "last_ts": "2026-12-22T10:17:59Z",
+  "partial": true,
+  "coverage": {
+    "collected": false,
+    "reason": "no session events for branch",
+    "warnings": [
+      "no session events for branch"
+    ]
+  }
+}
