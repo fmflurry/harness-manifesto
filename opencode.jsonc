@@ -801,9 +801,7 @@
       },
     },
   },
-  "plugins": [
-    "opencode-skill-creator",
-  ],
+  "plugins": [],
   "provider": {
     "llama.cpp": {
       "npm": "@ai-sdk/anthropic",
