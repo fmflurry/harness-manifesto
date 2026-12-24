@@ -6,7 +6,23 @@ builtin set -euo pipefail
 _src="${BASH_SOURCE[0]//\\//}"
 case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
 dir="$(builtin cd -P "$_dir" && builtin pwd -P)"
-[ ! -f "$dir/.installed" ] || PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+if [ -f "$dir/.installed" ]; then
+  PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  # Node and jq can be outside the fixed CLI search path, especially on Git Bash.
+  # Only use absolute locations recorded by the installer, never the caller's PATH.
+  case "${1:-}" in
+    kpi|eval|pr-report-check)
+      while IFS='=' read -r key exe; do
+        case "$key" in NODE|JQ) ;; *) continue ;; esac
+        if [[ "$exe" =~ ^[A-Za-z]: ]] && command -v cygpath >/dev/null; then
+          exe="$(cygpath -u "$exe")" || continue
+        fi
+        if [[ "$exe" == /* && "$exe" != *:* && -x "$exe" ]]; then
+          PATH="$PATH:${exe%/*}"
+        fi
+      done < "$dir/.installed" ;;
+  esac
+fi
 case "${1:-}" in
   eval-create) shift; builtin exec node "$dir/eval-create.mjs" "$@" ;;
   pr-provenance) shift; builtin exec node "$dir/pr-provenance.mjs" "$@" ;;

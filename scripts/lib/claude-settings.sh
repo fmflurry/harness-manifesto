@@ -95,6 +95,13 @@ merge_agent_harness_settings() {
         | addhook("SessionStart"; ""; "bash " + $h + "/cloud-session-bootstrap.sh")
         | addhook("SessionStart"; ""; "bash " + $h + "/autonomy-context.sh")
         | addhook("SessionStart"; ""; "bash " + $h + "/kpi-emit.sh")
+        | addhook("UserPromptSubmit"; ""; "bash " + $h + "/kpi-emit.sh")
+        | if has_managed("PreToolUse"; "*"; "pre-tool-use") then .
+          else addhook("PreToolUse"; "*"; "bash " + $h + "/kpi-emit.sh") end
+        | if has_managed("Stop"; ""; "stop") then .
+          else addhook("Stop"; ""; "bash " + $h + "/kpi-emit.sh") end
+        | if has_managed("SubagentStop"; ""; "subagent-stop") then .
+          else addhook("SubagentStop"; ""; "bash " + $h + "/kpi-emit.sh") end
         | addhook("PostToolUse"; ""; "bash " + $h + "/kpi-emit.sh")
         | addhook("UserPromptSubmit"; ""; "bash " + $h + "/autonomy-context.sh")
         | addhook("UserPromptSubmit"; ""; "bash " + $h + "/worktree-guard.sh")

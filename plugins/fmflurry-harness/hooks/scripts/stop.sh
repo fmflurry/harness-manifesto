@@ -7,6 +7,11 @@ INPUT=$(cat)
 TRANSCRIPT_PATH=$(echo "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null)
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // empty' 2>/dev/null)
 
+KPI_SH="${BASH_SOURCE[0]%/*}/kpi-emit.sh"
+if [ -f "$KPI_SH" ]; then
+  printf '%s' "$INPUT" | "$KPI_SH" >/dev/null 2>&1 || true
+fi
+
 # Resolve the notify scripts dir: installed location first, repo-relative
 # fallback last (so running out of the repo checkout still works).
 NOTIFY_SCRIPTS_DIR="${NOTIFY_SCRIPTS_DIR:-}"
@@ -75,11 +80,6 @@ if [ -n "$SESSION_ID" ]; then
     [ "$EDIT_COUNT" -gt 0 ] 2>/dev/null && RATIO=$(awk -v e="$EXPLORATORY_COUNT" -v d="$EDIT_COUNT" 'BEGIN { printf "%.2f", e / d }')
     echo "📊 Tool budget: ${EXPLORATORY_COUNT} exploratory / ${EDIT_COUNT} edits (ratio ${RATIO})" >&2
   fi
-fi
-
-KPI_SH="${BASH_SOURCE[0]%/*}/kpi-emit.sh"
-if [ -f "$KPI_SH" ]; then
-  printf '%s' "$INPUT" | "$KPI_SH" >/dev/null 2>&1 || true
 fi
 
 exit 0

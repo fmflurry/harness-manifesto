@@ -1,16 +1,18 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { formatDuration, readEvents } from './kpi-report.mjs';
+import {
+  cleanSession, cleanSkill, cleanTool, cleanUsage, sessionKey, sessionUsage, shortList, TOP_N, topCounts, usageRows,
+} from './kpi-sessions.mjs';
+import { defaultLog, formatDuration, readEvents } from './kpi-report.mjs';
 
 export const IDLE_GAP_MIN = 5;
-export const TOP_N = 8;
+export { TOP_N };
 const DAY_MS = 24 * 60 * 60 * 1000;
-const HOSTS = ['cursor', 'claude', 'opencode', 'agy', 'codex'];
+const HOSTS = ['cursor', 'claude', 'opencode', 'agy', 'codex', 'vibe'];
 const SPAWN_TOOL = /^(task|agent)$/i;
-const ACTIVITY = new Set(['tool_call', 'tool_result', 'session_start', 'session_end', 'subagent_spawn', 'subagent_stop']);
+const ACTIVITY = new Set(['session_usage', 'user_turn', 'tool_call', 'tool_result', 'session_start', 'session_end', 'subagent_spawn', 'subagent_stop']);
 const BASE_BRANCH = new Set(['master', 'main', 'HEAD', 'unknown', '']);
 const TRAILER = /^Session-Id:[ \t]*([A-Za-z0-9._:@+-]{1,200})[ \t]*$/gm;
 const COVERAGE_REASONS = new Set([
@@ -46,21 +48,8 @@ function cleanBranch(value) {
   return value;
 }
 
-function cleanTool(value) {
-  return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(value) ? value : null;
-}
-
-function cleanSkill(value) {
-  return typeof value === 'string' && /^[a-z0-9:-]{1,64}$/.test(value) ? value : null;
-}
-
 function cleanAgent(value) {
   return typeof value === 'string' && /^[A-Za-z0-9._:-]{1,64}$/.test(value) ? value : null;
-}
-
-function cleanSession(value) {
-  if (typeof value !== 'string' || value === 'unknown') return null;
-  return /^[A-Za-z0-9._:@+-]{1,200}$/.test(value) ? value : null;
 }
 
 function cleanHost(value) {
@@ -86,16 +75,9 @@ function int(value, max) {
   return n;
 }
 
-function topCounts(map, limit = TOP_N) {
-  return [...map.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, limit)
-    .map(([name, count]) => ({ name, count }));
-}
-
-function bump(map, key) {
+function bump(map, key, n = 1) {
   if (!key) return;
-  map.set(key, (map.get(key) ?? 0) + 1);
+  map.set(key, (map.get(key) ?? 0) + n);
 }
 
 // Spawn on the parent session (Claude Task) must not label that session as the child.
@@ -105,7 +87,7 @@ function childSessions(events) {
   const stopped = new Map();
   for (const event of events) {
     const agent = cleanAgent(event.agent);
-    const session = cleanSession(event.session_id);
+    const session = sessionKey(event);
     if (!agent || !session) continue;
     if (event.kind === 'subagent_spawn') spawned.set(session, agent);
     else if (event.kind === 'subagent_stop') stopped.set(session, agent);
@@ -124,7 +106,7 @@ function childSessions(events) {
 }
 
 function callOwner(event, children) {
-  const session = cleanSession(event.session_id);
+  const session = sessionKey(event);
   if (session && children.has(session)) return children.get(session);
   const agent = cleanAgent(event.agent);
   const tool = cleanTool(event.tool_name);
@@ -234,14 +216,12 @@ function coverageOf(collected, hints, eventCount) {
 function summarise(selected, gapMin, hints) {
   const events = selected.events;
   const children = childSessions(events);
-  const tools = new Map();
-  const skills = new Map();
+  const usage = sessionUsage(events);
   const calls = new Map();
   const spawns = new Map();
   const failures = new Map();
   const sessions = new Map(HOSTS.map((host) => [host, new Set()]));
   const guards = new Map();
-  const tokenByKey = new Map();
   let failureCount = 0;
   let guardCount = 0;
   let review = 0;
@@ -264,8 +244,6 @@ function summarise(selected, gapMin, hints) {
       collected = true;
     }
     if (event.kind === 'tool_call') {
-      bump(tools, cleanTool(event.tool_name));
-      bump(skills, cleanSkill(event.skill));
       bump(calls, callOwner(event, children));
     } else if (event.kind === 'tool_result') {
       if (event.ok === false) {
@@ -288,16 +266,15 @@ function summarise(selected, gapMin, hints) {
     } else if (event.kind === 'fix_round') {
       fix += 1;
     }
-    if ((event.kind === 'session_end' || event.kind === 'subagent_stop') && session) {
-      const tokens = int(event.tokens, 1e12);
-      if (tokens != null) tokenByKey.set(`${event.kind}:${session}`, tokens);
-    }
     const reviewN = int(event.review_rounds, 10000);
     if (reviewN != null) reviewFallback.push(reviewN);
     const fixN = int(event.fix_iterations, 10000);
     if (fixN != null) fixFallback.push(fixN);
   }
 
+  for (const row of usage.sessions.values()) {
+    if (row.extraCalls) bump(calls, callOwner(row.event, children), row.extraCalls);
+  }
   for (const [agent, count] of spawns) {
     if (!calls.has(agent)) calls.set(agent, count);
   }
@@ -335,9 +312,6 @@ function summarise(selected, gapMin, hints) {
       if (b.name === 'main') return 1;
       return b.calls - a.calls || a.name.localeCompare(b.name);
     });
-  let tokenSum = 0;
-  for (const value of tokenByKey.values()) tokenSum += value;
-
   return {
     feature: { repo, branch, pr: pr && pr > 0 ? pr : null },
     prs: selected.prs.filter((n) => int(n, 1e9 - 1)),
@@ -345,8 +319,7 @@ function summarise(selected, gapMin, hints) {
     active_ms: active,
     idle_gap_min: gapMin,
     sessions: sessionCounts,
-    tools: topCounts(tools),
-    skills: topCounts(skills),
+    ...usage.total,
     agents,
     tool_failures: collected ? failureCount : null,
     failure_tools: topCounts(failures),
@@ -357,8 +330,7 @@ function summarise(selected, gapMin, hints) {
     guards: Object.fromEntries([...guards.entries()].sort((a, b) => a[0].localeCompare(b[0]))),
     review_rounds: events.length ? review : null,
     fix_rounds: events.length ? fix : null,
-    tokens: tokenByKey.size > 0 ? tokenSum : null,
-    tokens_known: tokenByKey.size,
+    tokens_known: usage.known,
     events: events.length,
     first_ts: times.length ? times[0].ts : null,
     last_ts: times.length ? times[times.length - 1].ts : null,
@@ -395,7 +367,7 @@ function statusLines(report) {
 
 function listText(rows, field) {
   if (!rows.length) return 'none';
-  return rows.map((row) => `${row.name} ${row[field]}`).join(', ');
+  return shortList(rows.map((row) => `${row.name} ${row[field]}`));
 }
 
 function detailText(report, rows, field) {
@@ -430,6 +402,7 @@ export function formatFeatureText(report) {
     `active   ${formatActive(report)}`,
     `sessions ${sessionText(report)}`,
     `tokens   ${report.tokens == null ? missingNumber(report, 'no session total') : String(report.tokens)}`,
+    ...usageRows(report).map(([label, value]) => `${label}  ${value}`),
     `tools    ${detailText(report, report.tools, 'count')}`,
     `skills   ${detailText(report, report.skills, 'count')}`,
     `agents   ${detailText(report, report.agents, 'calls')}`,
@@ -449,18 +422,24 @@ function escapeHtml(value) {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export function metricsPanelHtml(report) {
-  const rows = [
+function metricsRows(report) {
+  return [
     ['Wall', formatDuration(report.wall_ms)],
     ['Active', formatActive(report)],
     ['Sessions', sessionText(report)],
     ['Tokens', report.tokens == null ? 'n/a' : String(report.tokens)],
+    ...usageRows(report),
+    ['Tools', detailText(report, report.tools, 'count')],
+    ['Skills', detailText(report, report.skills, 'count')],
     ['Tool failures', countText(report.tool_failures)],
     ['Guard blocks', countText(report.guard_blocks)],
     ['Review rounds', countText(report.review_rounds)],
     ['Fix rounds', countText(report.fix_rounds)],
   ];
-  const body = rows.map(([name, value]) => (
+}
+
+export function metricsPanelHtml(report) {
+  const body = metricsRows(report).map(([name, value]) => (
     `<tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">${escapeHtml(name)}</th>`
     + `<td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">${escapeHtml(value)}</td></tr>`
   )).join('');
@@ -471,8 +450,6 @@ export function metricsPanelHtml(report) {
 <h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
 <p style="margin:0 0 10px;color:#57534e">${escapeHtml(featureLine(report))}. ${escapeHtml(statusLines(report).join('. '))}.</p>
 <table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1">${body}</table>
-<p style="margin:10px 0 0">Tools: ${escapeHtml(detailText(report, report.tools, 'count'))}</p>
-<p style="margin:4px 0 0">Skills: ${escapeHtml(detailText(report, report.skills, 'count'))}</p>
 <p style="margin:4px 0 0">Agents: ${escapeHtml(detailText(report, report.agents, 'calls'))}</p>
 <p style="margin:4px 0 0">Failure tools: ${escapeHtml(detailText(report, report.failure_tools, 'count'))}. Durations: ${escapeHtml(duration)}.</p>
 </section>`;
@@ -510,17 +487,7 @@ ${metricsPanelHtml(report)}
 }
 
 export function formatMetricsMarkdown(report) {
-  const rows = [
-    ['Wall', formatDuration(report.wall_ms)],
-    ['Active', formatActive(report)],
-    ['Sessions', sessionText(report)],
-    ['Tokens', report.tokens == null ? 'n/a' : String(report.tokens)],
-    ['Tool failures', countText(report.tool_failures)],
-    ['Guard blocks', countText(report.guard_blocks)],
-    ['Review rounds', countText(report.review_rounds)],
-    ['Fix rounds', countText(report.fix_rounds)],
-  ];
-  const lines = rows.map(([name, value]) => `| ${name} | ${value} |`);
+  const lines = metricsRows(report).map(([name, value]) => `| ${name} | ${value} |`);
   return [
     '## Metrics',
     '',
@@ -538,10 +505,6 @@ function usage() {
 Writes docs/pr-reports/<branch-slug>.metrics.json unless --no-metrics or --metrics path is set.
 Active time keeps gaps of --gap minutes or less (default ${IDLE_GAP_MIN}).
 `;
-}
-
-function defaultLog() {
-  return process.env.AGENT_HARNESS_KPI_LOG || path.join(os.homedir(), '.agent-harness', 'kpi', 'events.jsonl');
 }
 
 function gitText(args, cwd) {
@@ -670,7 +633,7 @@ function namedRows(list, field, clean) {
     if (!name || count == null) continue;
     out.push(field === 'calls' ? { name, calls: count } : { name, count });
   }
-  return out.slice(0, TOP_N);
+  return out;
 }
 
 function normaliseCoverage(value) {
@@ -722,13 +685,7 @@ export function copyReport(input) {
     wall_ms: finite(input.wall_ms, 365 * DAY_MS),
     active_ms: finite(input.active_ms, 365 * DAY_MS),
     idle_gap_min: int(input.idle_gap_min, 1440) || IDLE_GAP_MIN,
-    sessions: {
-      cursor: sessionCount(sessions.cursor, coverage.collected),
-      claude: sessionCount(sessions.claude, coverage.collected),
-      opencode: sessionCount(sessions.opencode, coverage.collected),
-      agy: sessionCount(sessions.agy, coverage.collected),
-      codex: sessionCount(sessions.codex, coverage.collected),
-    },
+    sessions: Object.fromEntries(HOSTS.map((host) => [host, sessionCount(sessions[host], coverage.collected)])),
     tools: namedRows(input.tools, 'count', cleanTool),
     skills: namedRows(input.skills, 'count', cleanSkill),
     agents: namedRows(input.agents, 'calls', cleanAgent),
@@ -744,7 +701,7 @@ export function copyReport(input) {
     guards,
     review_rounds: nullableCount(input.review_rounds, coverage.collected),
     fix_rounds: nullableCount(input.fix_rounds, coverage.collected),
-    tokens: input.tokens == null ? null : int(input.tokens, 1e12),
+    ...cleanUsage(input),
     tokens_known: int(input.tokens_known, 1e12) || 0,
     events: int(input.events, 1e12) || 0,
     first_ts: cleanStamp(input.first_ts),

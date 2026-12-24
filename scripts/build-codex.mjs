@@ -113,6 +113,7 @@ export function buildCodex(dir, variant) {
   write(path.join(root, 'hooks/hooks.json'), { hooks });
   fs.copyFileSync(path.join(repo, 'scripts/codex/adapter.mjs'), path.join(root, 'hooks/adapter.mjs'));
   fs.copyFileSync(path.join(repo, '.claude/hooks/worktree-guard.mjs'), path.join(root, 'hooks/worktree-guard.mjs'));
+  fs.copyFileSync(path.join(repo, '.claude/hooks/kpi-usage.mjs'), path.join(root, 'hooks/kpi-usage.mjs'));
   for (const hook of ['worktree-guard', 'autonomy-context', 'autonomy-git-guard', 'goal-state', 'pr-visual-report',
     'cop-review-gate', 'memory-lint', 'ship-stop-gate', 'kpi-emit']) {
     fs.copyFileSync(path.join(repo, '.claude/hooks', hook + '.sh'), path.join(root, 'hooks', hook + '.sh'));
@@ -122,7 +123,7 @@ export function buildCodex(dir, variant) {
   for (const file of fs.readdirSync(path.join(repo, 'scripts/agent-harness'))) {
     if (/\.(mjs|sh)$/.test(file)) fs.copyFileSync(path.join(repo, 'scripts/agent-harness', file), path.join(cli, file));
   }
-  write(path.join(cli, '.installed'), '');
+  write(path.join(cli, '.installed'), 'NODE=' + process.execPath);
   fs.mkdirSync(path.join(root, 'bin'));
   fs.copyFileSync(path.join(repo, 'scripts/codex/agent-harness'), path.join(root, 'bin/agent-harness'));
   fs.chmodSync(path.join(root, 'bin/agent-harness'), 0o755);

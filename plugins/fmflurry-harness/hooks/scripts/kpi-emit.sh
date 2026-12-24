@@ -3,8 +3,7 @@
 # Never logs prompts, tool arguments, secrets, or absolute paths.
 # skill matches ^[a-z0-9:-]{1,64}$. agent matches ^[A-Za-z0-9._:-]{1,64}$.
 # tool_result carries tool_name, duration_ms, and ok.
-# Claude session_end sums input_tokens and output_tokens from transcript_path
-# (files over 8 MiB are skipped). Cursor stdin usage and transcripts are ignored.
+# kpi-usage.mjs extracts allowlisted session metadata and bounded transcript aggregates.
 # AGENT_HARNESS_KPI=0 disables writes. The harness test suite sets that.
 # AGENT_HARNESS_TEST=1 skips the default log unless AGENT_HARNESS_KPI_LOG is set.
 set +e
@@ -25,8 +24,17 @@ if [ "${AGENT_HARNESS_TEST:-}" != "1" ] && [ "${AGENT_HARNESS_KPI_DETACHED:-}" !
   exit 0
 fi
 
-HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.9.1}"
+HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.10.0}"
 TRANSCRIPT_MAX=8388608
+# Native jq on Windows otherwise leaves CR in event names and identifiers.
+case "${OSTYPE:-}" in
+  msys*|cygwin*|win32*)
+    jq() { command jq "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; } ;;
+esac
+hook_path="${BASH_SOURCE[0]//\\//}"
+usage_helper="${hook_path%/*}/kpi-usage.mjs"
+metrics='{}'
+usage_args=()
 
 log="${AGENT_HARNESS_KPI_LOG:-}"
 if [ -z "$log" ]; then
@@ -89,7 +97,7 @@ read_variant() {
 read_tool() {
   local mode="${1:-0}"
   case "${AGENT_HARNESS_TOOL:-}" in
-    opencode|claude|cursor|agy|codex) printf '%s' "$AGENT_HARNESS_TOOL"; return ;;
+    opencode|claude|cursor|agy|codex|vibe) printf '%s' "$AGENT_HARNESS_TOOL"; return ;;
   esac
   if [ -n "${CURSOR_PLUGIN_ROOT:-}${CURSOR_PROJECT_DIR:-}${CURSOR_SESSION_ID:-}" ]; then
     printf cursor
@@ -601,6 +609,8 @@ take_pair() {
     pass) pass="$(bool_or_blank "$val")" ;;
     mode) mode="$val" ;;
     tool_calls) tool_calls="$(num_or_blank "$val")" ;;
+    input_tokens|output_tokens|cache_read_tokens|cache_write_tokens|reasoning_tokens|models|reasoning_efforts|iterations|user_turns|questions|usage_snapshot|skills)
+      usage_args+=("$key=$val") ;;
     tokens) tokens="$(num_or_blank "$val")" ;;
     wall_ms) wall_ms="$(num_or_blank "$val")" ;;
     source) source="$val" ;;
@@ -625,7 +635,7 @@ if [ $# -eq 0 ]; then
     def skill_of:
       ((.tool_input.skill // .tool_input.skill_name // .tool_input.name // .tool_input.id // .skill // "") | text) as $n
       | ((.tool_input.command // .command // "") | text | sub("^/+"; "")) as $c
-      | (if $n != "" then $n else $c end | ascii_downcase) as $s
+      | (if $n != "" then $n else $c end | sub("^/+"; "") | ascii_downcase) as $s
       | if ($s | test("^[a-z0-9:-]{1,64}$")) then $s else "" end;
     def agent_of:
       (.subagent_type // .agent_type // .tool_input.subagent_type // .tool_input.agent_type // .tool_input.agent // .agent // "")
@@ -658,7 +668,7 @@ if [ $# -eq 0 ]; then
           tool_name: $tool,
           source: (.source // "" | text),
           tokens: tokens_of,
-          skill: (if ($tl == "skill" or $tl == "use_skill" or $tl == "load_skill") then skill_of else "" end),
+          skill: (if ($tl == "skill" or $tl == "use_skill" or $tl == "load_skill" or $tl == "lookup_skill") then skill_of else "" end),
           agent: agent_of,
           duration_ms: dur_of,
           ok: ok_of,
@@ -675,7 +685,9 @@ if [ $# -eq 0 ]; then
   call_id="$(printf '%s' "$meta" | jq -r '.call_id // empty' 2>/dev/null || true)"
   case "$event" in
     SessionStart) kind=session_start ;;
-    Stop) kind=session_end ;;
+    Stop|SessionEnd) kind=session_end ;;
+    TurnEnd) kind=session_usage ;;
+    UserPromptSubmit) kind=user_turn ;;
     SubagentStop) kind=subagent_stop ;;
     PreToolUse) kind=tool_call ;;
     PostToolUse) kind=tool_result ;;
@@ -699,11 +711,17 @@ if [ $# -eq 0 ]; then
   [ -n "$payload_file" ] && attr_file="$payload_file"
   [ "${#attr_command}" -le 20000 ] || attr_command=""
   tool="$(read_tool 0)"
-  if [ "$tool" = "cursor" ] || [ "$tool" = "agy" ] || [ "$tool" = "codex" ]; then
-    tokens=""
-  elif [ "$kind" = "session_end" ]; then
+  if [ -f "$usage_helper" ] && command -v node >/dev/null 2>&1; then
+    if [ "$kind" != tool_result ]; then
+      metrics="$(printf '%s' "$payload" | node "$usage_helper" "$kind" "$tool" 2>/dev/null)" || metrics='{}'
+    fi
+  elif [ "$kind" = session_end ] && [ "$tool" = claude ]; then
     summed="$(sum_usage "$transcript_path")"
     [ -n "$summed" ] && tokens="$summed"
+  fi
+  if [ "$metrics" = '{}' ] && [ "$kind" = session_usage ] && printf '%s' "$payload" | jq -e '.import_session == true' >/dev/null; then
+    echo "kpi: no recognized session metrics" >&2
+    exit 1
   fi
   if [ "$tool" != "cursor" ] && [ "$tool" != "agy" ] && [ "$tool" != "codex" ] && [ -z "$agent" ] && [ "$kind" = "subagent_stop" ]; then
     agent="$(agent_from_file "$agent_transcript_path" head)"
@@ -728,10 +746,13 @@ else
     take_pair "$pair"
   done
   tool="$(read_tool 1)"
+  if [ "${#usage_args[@]}" -gt 0 ] && [ -f "$usage_helper" ]; then
+    metrics="$(node "$usage_helper" "$kind" "$tool" "tool_name=$tool_name" "${usage_args[@]}" 2>/dev/null)" || metrics='{}'
+  fi
 fi
 
 case "$kind" in
-  session_start|session_end|tool_call|tool_result|subagent_spawn|subagent_stop|guard_block|review_round|fix_round|ship|pr_open|eval_result|pr_outcome|session_bind) ;;
+  session_start|session_end|session_usage|user_turn|tool_call|tool_result|subagent_spawn|subagent_stop|guard_block|review_round|fix_round|ship|pr_open|eval_result|pr_outcome|session_bind) ;;
   *) exit 0 ;;
 esac
 
@@ -859,7 +880,9 @@ event_seen() {
     tool_call|tool_result|subagent_spawn)
       [ -n "$call_id" ] || return 1
       ;;
-    session_start|session_end|subagent_stop) ;;
+    session_start|session_end|subagent_stop)
+      # Different snapshots in the same second can contain new usage.
+      [[ "$metrics" != *'"usage_snapshot":true'* ]] || return 1 ;;
     *) return 1 ;;
   esac
   awk -v ts="$ts" -v kind="$want" -v session="$session" -v repo="$repo" -v branch="$branch" -v tool="$tool" -v call="$call_id" '
@@ -884,7 +907,7 @@ guard_block_seen() {
 write_event() {
   local line
   line="$(jq -nc \
-    --arg ts "$ts" --arg kind "$1" --arg variant "$variant" --arg ver "$HARNESS_VERSION" \
+    --argjson metrics "$metrics" --arg ts "$ts" --arg kind "$1" --arg variant "$variant" --arg ver "$HARNESS_VERSION" \
     --arg tool "$tool" --arg repo "$repo" --arg branch "$branch" --arg session "$session" \
     --arg tokens "$tokens" --arg tool_name "$tool_name" --arg guard "$guard" --arg outcome "$outcome" \
     --arg pr "$pr" --arg review "$review" --arg verdict "$verdict" --arg important "$important" \
@@ -901,6 +924,7 @@ write_event() {
         ts: $ts, kind: $kind, variant: $variant, harness_version: $ver, tool: $tool,
         repo: $repo, branch: $branch, session_id: $session, tokens: num($tokens)
       }
+      + $metrics
       + (if $tool_name == "" then {} else {tool_name: $tool_name} end)
       + (if $call_id == "" then {} else {call_id: $call_id} end)
       + (if $skill == "" then {} else {skill: $skill} end)

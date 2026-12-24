@@ -64,55 +64,12 @@ KPI_SELF="${BASH_SOURCE[0]//\\//}"
 KPI_SH="${KPI_SELF%/*}/kpi-emit.sh"
 KPI_TOOL="${TASK_MARKER_TOOL_NAME:-$TOOL_NAME}"
 if [ -n "$KPI_TOOL" ] && [ -f "$KPI_SH" ]; then
-  KPI_SESSION="$(printf '%s' "${TASK_MARKER_INPUT:-}" | jq -r '.session_id // empty' 2>/dev/null || true)"
-  KPI_SKILL=""
-  KPI_AGENT=""
-  case "$KPI_TOOL" in
-    Skill|skill|use_skill|load_skill)
-      KPI_SKILL="$(printf '%s' "${TASK_MARKER_INPUT:-}" | jq -r '
-        def text: if type == "string" then . else "" end;
-        ((.tool_input.skill // .tool_input.skill_name // .tool_input.name // .tool_input.id // .skill // "") | text) as $n
-        | ((.tool_input.command // .command // "") | text | sub("^/+"; "")) as $c
-        | (if $n != "" then $n else $c end | ascii_downcase) as $s
-        | if ($s | test("^[a-z0-9:-]{1,64}$")) then $s else "" end
-      ' 2>/dev/null || true)"
-      ;;
-    Task|Agent|task|agent)
-      KPI_AGENT="$(printf '%s' "${TASK_MARKER_INPUT:-}" | jq -r '
-        (.tool_input.subagent_type // .tool_input.agent_type // .subagent_type // .agent_type // .tool_input.agent // "")
-        | if type == "string" and test("^[A-Za-z0-9._:-]{1,64}$") then . else "" end
-      ' 2>/dev/null || true)"
-      ;;
-  esac
-  KPI_ARGS=(tool_call "tool_name=$KPI_TOOL")
-  [ -n "$KPI_SESSION" ] && KPI_ARGS+=("session=$KPI_SESSION")
-  KPI_CALL="$(printf '%s' "${TASK_MARKER_INPUT:-}" | jq -r '.tool_use_id // empty' 2>/dev/null || true)"
-  if [[ "$KPI_CALL" =~ ^[A-Za-z0-9._:-]+$ ]] && [ "${#KPI_CALL}" -le 80 ]; then
-    KPI_ARGS+=("call_id=$KPI_CALL")
-  fi
-  [ -n "$KPI_SKILL" ] && KPI_ARGS+=("skill=$KPI_SKILL")
-  [ -n "$KPI_AGENT" ] && KPI_ARGS+=("agent=$KPI_AGENT")
-  KPI_CWD="$(printf '%s' "${TASK_MARKER_INPUT:-}" | jq -r '.cwd // empty' 2>/dev/null || true)"
-  KPI_COMMAND="$(printf '%s' "${TASK_MARKER_INPUT:-}" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-  KPI_FILE="$(printf '%s' "${TASK_MARKER_INPUT:-}" | jq -r '.tool_input.file_path // .tool_input.path // .tool_input.filePath // empty' 2>/dev/null || true)"
-  [ -n "$KPI_CWD" ] && export AGENT_HARNESS_KPI_CWD="$KPI_CWD"
-  [ -n "$KPI_COMMAND" ] && export AGENT_HARNESS_KPI_COMMAND="$KPI_COMMAND"
-  [ -n "$KPI_FILE" ] && export AGENT_HARNESS_KPI_FILE="$KPI_FILE"
-  if [ "${AGENT_HARNESS_TEST:-}" = 1 ]; then
-    "$KPI_SH" "${KPI_ARGS[@]}" >/dev/null 2>&1 || true
+  # Use the same input parser as other hosts. No tool arguments on the command line.
+  if [ -n "$TASK_MARKER_TOOL_NAME" ]; then
+    printf '%s' "$TASK_MARKER_INPUT" | "${BASH:-bash}" "$KPI_SH" >/dev/null 2>&1 || true
   else
-    ( "$KPI_SH" "${KPI_ARGS[@]}" >/dev/null 2>&1 & )
+    "${BASH:-bash}" "$KPI_SH" tool_call "tool_name=$KPI_TOOL" >/dev/null 2>&1 || true
   fi
-  case "$KPI_TOOL" in
-    Task|Agent|task|agent)
-      KPI_ARGS[0]=subagent_spawn
-      if [ "${AGENT_HARNESS_TEST:-}" = 1 ]; then
-        "$KPI_SH" "${KPI_ARGS[@]}" >/dev/null 2>&1 || true
-      else
-        ( "$KPI_SH" "${KPI_ARGS[@]}" >/dev/null 2>&1 & )
-      fi
-      ;;
-  esac
 fi
 
 exit 0

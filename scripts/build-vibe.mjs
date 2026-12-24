@@ -108,7 +108,8 @@ function build({ variant, out, basePrompt }) {
     for (const file of fs.readdirSync(cli).filter(f => /\.(sh|mjs)$/.test(f))) {
       write(bin, 'agent-harness/' + file, read(path.join(cli, file)));
     }
-    write(bin, 'agent-harness/.installed', '');
+    write(bin, 'agent-harness/.installed', 'NODE=' + process.execPath + '\n');
+    write(bundle, '.claude/hooks/kpi-usage.mjs', read(path.join(repoDir, '.claude/hooks/kpi-usage.mjs')));
     // Preserve the CLI's relative lookup paths without registering any host hooks.
     for (const hook of ['cop-review-gate', 'pr-visual-report', 'memory-lint', 'goal-state', 'kpi-emit']) {
       const file = '.claude/hooks/' + hook + '.sh';

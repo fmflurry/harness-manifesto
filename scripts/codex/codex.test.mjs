@@ -97,7 +97,12 @@ test('Codex runs shared guards, scopes goals and never sends content to KPI logs
   call('UserPromptSubmit', {prompt:'[allow-main-edit]'});
   assert.equal(pre('*** Add File: .env.example', 'apply_patch'), undefined);
   assert.equal(run(cli, 'autonomy','status'), 'autonomy: off');
-  assert.deepEqual(call('Stop'), {});
+  call('PreToolUse', { tool_name:'request_user_input', tool_input:{ questions:[{question:'private question'}, {}] } });
+  call('PreToolUse', { tool_name:'skill', tool_input:{ name:'verify', prompt:'private question' } });
+  assert.deepEqual(call('Stop', {
+    model:'gpt-5.4', reasoning_effort:'high',
+    usage:{ input_tokens:12, output_tokens:7, output_tokens_details:{ reasoning_tokens:5 } },
+  }), {});
   assert.match(call('SessionStart').hookSpecificOutput.additionalContext, /conductor/);
   run(cli, 'autonomy', 'default', 'on');
   run(cli, 'goal', 'set', 'private goal');
@@ -115,9 +120,18 @@ test('Codex runs shared guards, scopes goals and never sends content to KPI logs
   assert.match(call('UserPromptSubmit').hookSpecificOutput.additionalContext, /ci-first/);
   call('PostToolUse', { tool_name:'Bash', tool_response:{ is_error:true, text:'secret-text' } });
   call('SessionEnd', { transcript_path: '/private/transcript.json', tokens: 4000 });
-  assert.doesNotMatch(read(log), /private goal|secret-text|private\/transcript|missing report|git push|\.env\.local/);
+  assert.doesNotMatch(read(log), /private goal|private question|secret-text|private\/transcript|missing report|git push|\.env\.local/);
   const rows = read(log).trim().split('\n').map(line => JSON.parse(line));
-  assert.ok(rows.every(r => r.tool === 'codex' && r.variant === 'conductor' && r.tokens === null));
+  assert.ok(rows.every(r => r.tool === 'codex' && r.variant === 'conductor'));
+  assert.equal(rows.find(r => r.kind === 'session_end').tokens, 4000);
+  assert.equal(rows.filter(r => r.kind === 'user_turn').length, 4);
+  const snapshot = rows.find(r => r.kind === 'session_usage' && r.session_id === 'thread-1');
+  assert.deepEqual(snapshot.models, ['gpt-5.4']);
+  assert.deepEqual(snapshot.reasoning_efforts, ['high']);
+  assert.equal(snapshot.tokens, 19);
+  assert.equal(snapshot.reasoning_tokens, 5);
+  assert.equal(rows.find(r => r.tool_name === 'request_user_input').questions, 2);
+  assert.equal(rows.find(r => r.tool_name === 'skill').skill, 'verify');
   assert.equal(rows.filter(r => r.kind === 'session_end').length, 1);
   assert.ok(rows.some(r => r.kind === 'tool_result' && r.ok === false));
   assert.ok(rows.some(r => r.kind === 'guard_block'));

@@ -3,7 +3,7 @@ set -u
 
 case "${OSTYPE:-}" in
   msys*|cygwin*|win32*)
-    jq() { command jq "$@" | tr -d '\r'; }
+    jq() { command jq "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; }
     ;;
 esac
 
@@ -74,6 +74,15 @@ JQ_DEFS='
     else "" end;
   def short($v; $n):
     if ($v | type) == "string" and ($v | length) <= $n then $v else null end;
+  def metrics:
+    {
+      model: (.model // .modelId), reasoning_effort: (.reasoningEffort // .reasoning_effort),
+      thinking: {type: (.thinking.type? // null)}, iterations: .iterations, user_turns: (.userTurns // .user_turns),
+      tokens: .tokens, usage: (.usage // (.usageMetadata | objects | {
+        input_tokens: .promptTokenCount, output_tokens: .candidatesTokenCount,
+        cached_input_tokens: .cachedContentTokenCount, reasoning_tokens: .thoughtsTokenCount
+      }) // null)
+    };
   def map_tool($raw; $args):
     if $raw == "run_command" then
       {
@@ -115,6 +124,7 @@ JQ_DEFS='
       {
         tool_name: "Skill",
         tool_input: {
+          skill_names: ($args.skill_names | if type == "array" then . else [] end),
           skill: (
             if ($args.skill_names | type) == "array" and ($args.skill_names | length) > 0
             then ($args.skill_names[0] // "")
@@ -125,7 +135,7 @@ JQ_DEFS='
     elif $raw == "ask_question" then
       {
         tool_name: "AskUserQuestion",
-        tool_input: $args
+        tool_input: ($args + {questions: ($args.questions // $args.Questions)})
       }
     elif $raw == "call_mcp_tool" then
       {
@@ -153,7 +163,8 @@ case "$EVENT" in
           hook_event_name: "PreToolUse",
           tool_name: $mapped.tool_name,
           tool_use_id: (.toolCall.id // ""),
-          tool_input: $mapped.tool_input
+          tool_input: $mapped.tool_input, model: (.model // .modelId),
+          reasoning_effort: (.reasoningEffort // .reasoning_effort)
         }
     ' 2>/dev/null)" || allow_and_exit ;;
   PostToolUse)
@@ -192,20 +203,21 @@ case "$EVENT" in
           cwd: pick_cwd,
           hook_event_name: "SessionStart",
           source: "startup"
-        }
+        } + metrics
     ' 2>/dev/null)" || allow_and_exit ;;
   Stop)
-    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce '
+    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce "$JQ_DEFS"'
       if type != "object" then error("expected object") else . end
       | {
           session_id: (.conversationId // ""),
-          transcript_path: (.transcriptPath // ""),
+          cwd: pick_cwd,
+          transcript_path: (.transcriptPath // .transcript_path // ""),
           hook_event_name: "Stop",
           stop_hook_active: (.continuationActive == true),
           background_tasks: (if .fullyIdle == false then [{status: "running", type: "task"}] else [] end),
           subagents: [],
           background_pids: []
-        }
+        } + metrics
     ' 2>/dev/null)" || allow_and_exit ;;
   *)
     allow_and_exit ;;

@@ -421,12 +421,13 @@ If a new plugin shows up, OpenCode picks it up on the next restart. If an env va
 
 ## Measure the variants
 
-Conductor and Monolith share one local journal. OpenCode, Claude Code, and Cursor write the same events.
+Conductor and Monolith share a local journal at `~/.agent-harness/kpi/events.jsonl`. Claude Code, OpenCode, Cursor, Codex and Antigravity capture session events automatically after installation. Vibe supports explicit import of saved session data. Set `AGENT_HARNESS_KPI_LOG` to change the path or `AGENT_HARNESS_KPI=0` to disable collection.
 
-Session, stop, and subagent hooks, PreToolUse guards, `PostToolUse`, `ship-stop-gate`, and the review verdict append one JSON line to `~/.agent-harness/kpi/events.jsonl`. `AGENT_HARNESS_KPI_LOG` changes the path. `AGENT_HARNESS_KPI=0` turns writing off. Each line carries the variant from `.harness-variant` (`orchestration` counts as Conductor), the harness version, the host (`opencode`, `claude`, or `cursor`), the repo, the branch, the session, and the time. A Skill tool adds `skill`. A Task or Agent tool, and a subagent stop, add `agent`. `tool_result` carries `tool_name`, `duration_ms`, and `ok`. Tokens come from `message.updated` (OpenCode) or the stop transcript (Claude). Cursor leaves them null. The field list is `docs/kpi-events.md`. The journal has no prompt, no secret, and no absolute path.
+Reports show models, reasoning settings, input and output tokens, cache reads and writes, reasoning tokens, tool and skill counts, model iterations, user turns and structured questions. Missing counters appear as `N/A`. Cache and reasoning can overlap other token counts. See [KPI events](docs/kpi-events.md) for host coverage and counting rules. The journal excludes prompt text, answers, reasoning content, tool arguments and transcript paths.
 
 ```bash
 agent-harness kpi report --since 30d --by variant
+agent-harness kpi report --session SESSION_ID --by tool --no-live
 agent-harness kpi report --json
 agent-harness kpi report --html > /tmp/kpi.html
 agent-harness kpi feature
@@ -458,7 +459,7 @@ Report the effective `model`, `variant` and `config_sha256` (64 lowercase hex ch
 
 ### Mesurer les variantes
 
-Conductor et Monolith s'observent avec le même journal. Le détail des champs est ci-dessus et dans `docs/kpi-events.md`. Les commandes sont les mêmes : `agent-harness kpi report`, `agent-harness kpi feature`, `agent-harness eval`.
+Le journal commun de Conductor et Monolith recense les modèles, l’effort de raisonnement, les jetons (entrée, sortie, cache et raisonnement), les outils et les compétences. Il distingue les interventions de l’utilisateur, les itérations du modèle et les questions posées via un outil. Le détail des champs est ci-dessus et dans `docs/kpi-events.md`. Les commandes sont les mêmes : `agent-harness kpi report`, `agent-harness kpi feature`, `agent-harness eval`.
 
 <a id="whats-inside"></a>
 
