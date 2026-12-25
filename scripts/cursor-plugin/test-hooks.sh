@@ -11,6 +11,11 @@ fixtures="$here/fixtures"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export TMPDIR="$work" XDG_CACHE_HOME="$work/cache"
+# Only the explicit KPI cases below may write events, and those use a temporary log.
+export AGENT_HARNESS_KPI=0
+case "${OSTYPE:-}" in
+  msys*|cygwin*|win32*) jq() { command jq "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; } ;;
+esac
 
 mkdir -p "$work/stub" "$work/nortk"
 cat > "$work/stub/rtk" <<'STUB'

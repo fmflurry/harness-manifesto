@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Session metrics · Harness Manifesto</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f4ef;color:#162b32;margin:0;font:17px/1.5 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:44px 30px}
+header,.pair,.measure{display:flex;justify-content:space-between;gap:14px}
+header{border-bottom:1px solid #aeb9af;padding-bottom:14px;color:#226656;font:bold 14px monospace;letter-spacing:1px}
+h1{font-size:clamp(34px,5vw,56px);line-height:1.04;letter-spacing:-.04em;margin:28px 0 15px}
+h2{font-size:23px;margin:26px 0 8px}p{margin:8px 0 17px;max-width:850px}
+.example{padding:24px 28px;background:#102e36;color:white;border-radius:12px}
+.example b{color:#86e2bd}.example h2{margin:0 0 6px;font-size:19px}
+.example p{color:#d3e2e3;font-size:15px;margin-bottom:8px}
+.pair{margin:20px 0}.pair>div{flex:1}
+.measure{font-variant-numeric:tabular-nums;padding:6px 0;border-bottom:1px solid #33515b}
+.bar{margin-top:12px;height:12px;display:flex;overflow:hidden;border-radius:6px;background:#f1bb6f}
+.bar span{width:81.53%;background:#83dfbd}
+code{font:15px/1.6 monospace;overflow-wrap:anywhere}table{font-size:15px}th{width:25%}
+@media(max-width:680px){main{padding:20px 14px}.pair{flex-direction:column}.example{padding:18px}table{font-size:13px;overflow-wrap:anywhere}header{font-size:11px}}
+</style>
+<main>
+<header><span>HARNESS MANIFESTO</span><span>SESSION METRICS &nbsp; / &nbsp; 0.10.0</span></header>
+<h1>One session, counted once</h1>
+<p>Reports reconcile live tool calls and repeated snapshots. Model settings and token counts come from the host. Missing counters stay unknown.</p>
+<section class="example">
+<h2>Example from a synthetic Codex session</h2>
+<p>Importing the same rollout twice produced one task and <b>3,925 tokens</b>.</p>
+<div class="bar"><span></span></div>
+<div class="pair">
+<div><div class="measure"><span>Input</span><b>3,200</b></div><div class="measure"><span>Cached input</span><b>2,048</b></div></div>
+<div><div class="measure"><span>Output</span><b style="color:#f1bb6f">725</b></div><div class="measure"><span>Reasoning tokens</span><b style="color:#f1bb6f">241</b></div></div>
+</div>
+<p>Codex includes cached input in input tokens and reasoning in output tokens.</p>
+<p>One user turn led to two model steps. One tool asked two questions and another loaded the <b>tdd</b> skill.</p>
+</section>
+<h2>Host coverage</h2>
+<p>Claude Code, Codex, Cursor, Antigravity and OpenCode collect events through hooks. Vibe supports explicit import. Reports omit prompts, answers, tool arguments and private reasoning text.</p>
+<code>agent-harness kpi report --session SESSION_ID --by tool --no-live</code>
+<h2>Branch verification</h2>
+<p>On Linux, 430 tests passed and six were skipped. The branch has no live session log after excluding test fixtures. The panel below reflects that gap.</p>
+
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/harness-manifesto  feat/session-metrics  pr n/a. Status: partial. Coverage: empty selection.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Models</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Reasoning effort</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Token breakdown</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">input N/A, output N/A, cache read N/A, cache write N/A, reasoning N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">User turns</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Model iterations</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Questions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tools</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Skills</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr></table>
+<p style="margin:4px 0 0">Agents: N/A</p>
+<p style="margin:4px 0 0">Failure tools: N/A. Durations: n/a.</p>
+</section>
+</main></html>
