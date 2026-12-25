@@ -9,6 +9,17 @@ const root = path.dirname(here);
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const event = input.hook_event_name;
 const cwd = input.cwd || process.cwd();
+// Windows' system bash.exe can be a WSL launcher. Prefer the Git Bash next to git.exe.
+function bashPath() {
+  if (process.platform !== 'win32') return '/bin/bash';
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (!path.isAbsolute(dir) || !fs.existsSync(path.join(dir, 'git.exe'))) continue;
+    const candidate = path.resolve(dir, '..', 'bin', 'bash.exe');
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return 'bash.exe';
+}
+const bash = bashPath();
 const env = { ...process.env, AGENT_HARNESS_TOOL: 'codex',
   AGENT_HARNESS_VARIANT: fs.readFileSync(path.join(root, '.harness-variant'), 'utf8').trim(),
   CLAUDE_PROJECT_DIR: cwd, HARNESS_SESSION_ID: input.session_id || '' };
@@ -21,7 +32,7 @@ const payload = {
   tool_input: { command }, stop_hook_active: input.stop_hook_active,
 };
 function run(script, data = payload) {
-  const result = spawnSync('/bin/bash', ['-p', path.join(here, script + '.sh')], {
+  const result = spawnSync(bash, ['-p', path.join(here, script + '.sh').replaceAll(path.sep, '/')], {
     cwd, env, input: JSON.stringify(data), encoding: 'utf8', timeout: 20000,
   });
   if (result.status !== 0) throw new Error(script + ' failed');
@@ -68,11 +79,31 @@ function handle() {
   }
 }
 
-// Only forward event metadata to the shared emitter. Stop ends a turn, not the session.
-if (['SessionStart','SessionEnd','PreToolUse','PostToolUse','SubagentStop'].includes(event) && env.AGENT_HARNESS_KPI !== '0') {
+// A Codex Stop is a usage snapshot. Only SessionEnd closes the thread.
+if (['SessionStart','UserPromptSubmit','Stop','SessionEnd','PreToolUse','PostToolUse','SubagentStop'].includes(event) && env.AGENT_HARNESS_KPI !== '0') {
   try {
-    run('kpi-emit', { ...payload, tool_input: {}, tool_response: { is_error: input.tool_response?.is_error },
-      tool_name: tool === 'spawn_agent' ? 'Agent' : tool, hook_event_name: event === 'SessionEnd' ? 'Stop' : event });
+    let args = input.tool_input;
+    if (typeof args === 'string') {
+      try { args = JSON.parse(args); } catch { args = {}; }
+    }
+    const skill = /^(skill|lookup_skill|use_skill|load_skill)$/i.test(tool)
+      ? args?.skill ?? args?.skill_name ?? args?.name ?? args?.id : undefined;
+    const questions = /^(request_user_input(_async)?|ask_user(_question)?|AskUserQuestion|AskQuestion|question)$/i.test(tool)
+      && Array.isArray(args?.questions) ? args.questions.length : undefined;
+    run('kpi-emit', {
+      ...payload,
+      hook_event_name: event === 'SessionEnd' ? 'Stop' : event === 'Stop' ? 'TurnEnd' : event,
+      tool_name: tool === 'spawn_agent' ? 'Agent' : tool,
+      tool_input: { skill, agent_type: args?.agent_type ?? args?.subagent_type },
+      tool_response: { is_error: input.tool_response?.is_error },
+      model: input.model, reasoning_effort: input.reasoning_effort ?? input.effort ?? input.reasoning?.effort,
+      questions, iterations: input.iterations, user_turns: input.user_turns,
+      usage: input.usage ?? input.total_token_usage, tokens: input.tokens, token_count: input.token_count,
+      input_tokens: input.input_tokens, output_tokens: input.output_tokens,
+      cached_input_tokens: input.cached_input_tokens, reasoning_output_tokens: input.reasoning_output_tokens,
+      agent_id: input.agent_id, agent_type: input.agent_type, thinking: { type: input.thinking?.type },
+      transcript_path: input.transcript_path, agent_transcript_path: input.agent_transcript_path,
+    });
   } catch { /* Optional metrics must not affect a guard decision. */ }
 }
 try {

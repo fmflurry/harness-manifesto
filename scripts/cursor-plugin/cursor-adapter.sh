@@ -2,6 +2,7 @@
 set -u
 
 SCRIPT="${1:-}"
+SCRIPT="${SCRIPT//\\//}"
 EVENT="${2:-}"
 
 allow_and_exit() {
@@ -15,16 +16,34 @@ allow_and_exit() {
 INPUT="$(cat 2>/dev/null || true)"
 
 command -v jq >/dev/null 2>&1 || allow_and_exit
+case "${OSTYPE:-}" in
+  msys*|cygwin*|win32*)
+    jq() { command jq "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+    ;;
+esac
 [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ] || allow_and_exit
 case "$SCRIPT" in
   *rtk-rewrite.sh) command -v rtk >/dev/null 2>&1 || allow_and_exit ;;
 esac
 
+METRICS='
+  def metrics:
+    {
+      model: (.model // .model_id), reasoning_effort: (.reasoning_effort // .reasoningEffort),
+      thinking: {type: (.thinking.type? // null)}, usage: (.usage // .token_usage),
+      token_count: .token_count, input_tokens: .input_tokens, output_tokens: .output_tokens,
+      cache_read_tokens: .cache_read_tokens, cache_write_tokens: .cache_write_tokens, reasoning_tokens: .reasoning_tokens,
+      tokens: .tokens, iterations: .iterations, user_turns: .user_turns,
+      transcript_path: (.transcript_path // "")
+    };
+'
+
 case "$EVENT" in
   beforeSubmitPrompt)
-    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce '{
-      session_id: (.conversation_id // ""), cwd: (.cwd // .workspace_roots[0] // ""),
-      hook_event_name: "UserPromptSubmit", prompt: (.prompt // "")
+    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce --arg script "${SCRIPT##*/}" '{
+      session_id: (.conversation_id // .session_id // ""), cwd: (.cwd // .workspace_roots[0] // ""),
+      hook_event_name: "UserPromptSubmit", model: .model, reasoning_effort: .reasoning_effort,
+      prompt: (if $script == "kpi-emit.sh" then "" else (.prompt // "") end)
     }' 2>/dev/null)" || allow_and_exit ;;
   beforeShellExecution)
     PAYLOAD="$(printf '%s' "$INPUT" | jq -ce '{
@@ -33,7 +52,8 @@ case "$EVENT" in
     }' 2>/dev/null)" || allow_and_exit ;;
   preToolUse)
     PAYLOAD="$(printf '%s' "$INPUT" | jq -ce '{
-      session_id: (.conversation_id // ""), cwd: (.cwd // ""), hook_event_name: "PreToolUse",
+      session_id: (.conversation_id // .session_id // ""), cwd: (.cwd // .workspace_roots[0] // ""), hook_event_name: "PreToolUse",
+      model: .model, reasoning_effort: .reasoning_effort,
       tool_name: ((.tool_name // "") | if . == "Shell" then "Bash" else sub("^MCP:"; "") end),
       tool_use_id: (.tool_use_id // ""), tool_input: (.tool_input // {})
     }' 2>/dev/null)" || allow_and_exit ;;
@@ -76,7 +96,7 @@ case "$EVENT" in
         }
     ' 2>/dev/null)" || allow_and_exit ;;
   stop|subagentStop)
-    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce --arg ev "$EVENT" '
+    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce --arg ev "$EVENT" "$METRICS"'
       def brief($v; $fallback):
         if ($v | type) != "array" then []
         else [ $v[] | if type == "object" then {
@@ -86,10 +106,11 @@ case "$EVENT" in
         end;
       {
         session_id: (.conversation_id // .session_id // ""),
-        transcript_path: (.transcript_path // ""),
+        cwd: (.cwd // .workspace_roots[0] // ""),
         hook_event_name: (if $ev == "stop" then "Stop" else "SubagentStop" end),
         stop_hook_active: ((.loop_count // 0) > 0),
         subagent_type: (.subagent_type // .agent_type // ""),
+        agent_id: .agent_id,
         agent_transcript_path: (.agent_transcript_path // ""),
         background_tasks: brief(.background_tasks // .backgroundTasks; "task"),
         subagents: brief(.subagents // .active_subagents // .running_subagents; "subagent"),
@@ -99,14 +120,14 @@ case "$EVENT" in
               elif type == "string" and test("^[0-9]+$") then tonumber else empty end]
           else [] end
         )
-      }
+      } + metrics
     ' 2>/dev/null)" || allow_and_exit ;;
   sessionStart|sessionEnd)
-    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce --arg ev "$EVENT" '{
-      session_id: (.conversation_id // .session_id // ""), cwd: (.cwd // ""),
+    PAYLOAD="$(printf '%s' "$INPUT" | jq -ce --arg ev "$EVENT" "$METRICS"'{
+      session_id: (.conversation_id // .session_id // ""), cwd: (.cwd // .workspace_roots[0] // ""),
       hook_event_name: (if $ev == "sessionStart" then "SessionStart" else "Stop" end),
       source: (.source // "")
-    }' 2>/dev/null)" || allow_and_exit ;;
+    } + metrics' 2>/dev/null)" || allow_and_exit ;;
   *) allow_and_exit ;;
 esac
 [ -n "$PAYLOAD" ] || allow_and_exit
@@ -127,7 +148,7 @@ if [ "${SCRIPT##*/}" = "kpi-emit.sh" ]; then
   else
     ( printf '%s' "$PAYLOAD" | "${BASH:-bash}" "$SCRIPT" >/dev/null 2>&1 & )
   fi
-  printf '{}\n'
+  if [ "$EVENT" = beforeSubmitPrompt ]; then printf '{"continue":true}\n'; else printf '{}\n'; fi
   exit 0
 fi
 

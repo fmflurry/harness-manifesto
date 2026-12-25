@@ -2,6 +2,10 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.10.0] - 2026-12-24
+
+- Capture model, reasoning, token breakdowns, tool and skill use, user turns and structured questions across session hooks and reports.
+
 ## [0.9.1] - 2026-12-22
 
 - Remove the external `opencode-skill-creator` plugin from the shared OpenCode configuration.

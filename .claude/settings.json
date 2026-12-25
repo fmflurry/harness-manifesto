@@ -253,6 +253,14 @@
         "hooks": [
           {
             "type": "command",
+            "command": "bash ~/.claude/hooks/kpi-emit.sh"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "bash ~/.claude/hooks/worktree-guard.sh"
           }
         ]

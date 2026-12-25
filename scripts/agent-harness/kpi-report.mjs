@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { cleanSession, sessionUsage, shortList, usageRows } from './kpi-sessions.mjs';
 
 export const SMALL_TASKS = 5;
 export const SMALL_PRS = 3;
@@ -91,16 +92,10 @@ function blank() {
     toolSum: 0,
     toolN: 0,
     guardBlocks: 0,
-    sessions: new Map(),
+    events: [],
     evals: [],
     prs: new Map(),
   };
-}
-
-function session(group, id) {
-  const key = id || 'unknown';
-  if (!group.sessions.has(key)) group.sessions.set(key, { starts: 0, startTs: null, endTs: null, tools: 0, tokens: null });
-  return group.sessions.get(key);
 }
 
 function prRow(group, pr) {
@@ -145,20 +140,8 @@ export function aggregate(events, options = {}) {
   for (const event of filtered) {
     const key = by === 'tool' ? String(event.tool || 'unknown') : (event.variant === 'monolith' ? 'monolith' : event.variant === 'conductor' ? 'conductor' : 'unknown');
     const group = ensure(key);
-    if (event.kind === 'session_start') {
-      const row = session(group, event.session_id);
-      row.starts += 1;
-      const at = Date.parse(event.ts ?? '');
-      if (Number.isFinite(at)) row.startTs = row.startTs == null ? at : Math.min(row.startTs, at);
-      if (typeof event.tokens === 'number' && row.tokens == null) row.tokens = event.tokens;
-    } else if (event.kind === 'session_end') {
-      const row = session(group, event.session_id);
-      const at = Date.parse(event.ts ?? '');
-      if (Number.isFinite(at)) row.endTs = row.endTs == null ? at : Math.max(row.endTs, at);
-      if (typeof event.tokens === 'number') row.tokens = event.tokens;
-    } else if (event.kind === 'tool_call') {
-      session(group, event.session_id).tools += 1;
-    } else if (event.kind === 'eval_result') {
+    group.events.push(event);
+    if (event.kind === 'eval_result') {
       group.evals.push(event);
     } else if (event.kind === 'guard_block') {
       group.guardBlocks += 1;
@@ -187,18 +170,20 @@ export function aggregate(events, options = {}) {
   const reasons = [];
   for (const [key, group] of groups) {
     let tasks = group.evals.length;
-    for (const row of group.sessions.values()) {
-      if (row.starts > 0) {
+    const usage = sessionUsage(group.events);
+    for (const row of usage.sessions.values()) {
+      if (row.task) {
         tasks += 1;
-        if (typeof row.tokens === 'number') {
-          group.tokenSum += row.tokens;
+        const tokens = row.usage.tokens ?? row.startTokens;
+        if (tokens != null) {
+          group.tokenSum += tokens;
           group.tokenN += 1;
         }
         if (row.startTs != null && row.endTs != null && row.endTs >= row.startTs) {
           group.wallSum += row.endTs - row.startTs;
           group.wallN += 1;
         }
-        group.toolSum += row.tools;
+        group.toolSum += row.calls + row.extraCalls;
         group.toolN += 1;
       }
     }
@@ -225,6 +210,7 @@ export function aggregate(events, options = {}) {
     const mean = (sum, n) => (n > 0 ? sum / n : null);
     const row = {
       tasks,
+      ...usage.total,
       tokens_per_task: mean(group.tokenSum, group.tokenN),
       tokens_known: group.tokenN,
       wall_ms_per_task: mean(group.wallSum, group.wallN),
@@ -363,9 +349,17 @@ function pad(value, width) {
   return text.length >= width ? text : text + ' '.repeat(width - text.length);
 }
 
+function detailRows(key, row) {
+  const names = (items) => shortList(items?.map(({ name, count }) => `${name} ${count}`));
+  return [
+    [`${key} sessions`, ''], ['Tokens', row.tokens ?? 'N/A'], ...usageRows(row),
+    ['Tools', names(row.tools)], ['Skills', names(row.skills)],
+  ];
+}
+
 export function formatText(report) {
   const keys = Object.keys(report.variants);
-  const header = ['variant', ...COLUMNS.map(([name]) => name)];
+  const header = [report.by === 'tool' ? 'harness' : 'variant', ...COLUMNS.map(([name]) => name)];
   const rows = keys.map((key) => [key, ...COLUMNS.map(([, fmt]) => fmt(report.variants[key]))]);
   const widths = header.map((name, index) => Math.max(name.length, ...rows.map((row) => row[index].length)));
   const line = (row) => row.map((value, index) => pad(value, widths[index])).join('  ');
@@ -376,7 +370,9 @@ export function formatText(report) {
   const flag = report.small_n
     ? `too small to conclude: ${report.small_n_reasons.join('; ')}`
     : 'sample size is large enough to compare (tasks >= 5 and PRs >= 3 in each column)';
-  return `${line(header)}\n${rows.map(line).join('\n')}\nsamples: ${samples}\n${flag}\n`;
+  const details = keys.flatMap((key) => detailRows(key, report.variants[key]))
+    .map(([label, value]) => value === '' ? label : `${label}  ${value}`).join('\n');
+  return `${line(header)}\n${rows.map(line).join('\n')}\nsamples: ${samples}\n${flag}\n\n${details}\n`;
 }
 
 function escapeHtml(value) {
@@ -385,7 +381,7 @@ function escapeHtml(value) {
 
 export function formatHtml(report) {
   const keys = Object.keys(report.variants);
-  const head = ['variant', ...COLUMNS.map(([name]) => name)].map((name) => `<th>${escapeHtml(name)}</th>`).join('');
+  const head = [report.by === 'tool' ? 'harness' : 'variant', ...COLUMNS.map(([name]) => name)].map((name) => `<th>${escapeHtml(name)}</th>`).join('');
   const body = keys.map((key) => {
     const cells = [key, ...COLUMNS.map(([, fmt]) => fmt(report.variants[key]))].map((value) => `<td>${escapeHtml(value)}</td>`).join('');
     return `<tr>${cells}</tr>`;
@@ -393,6 +389,8 @@ export function formatHtml(report) {
   const flag = report.small_n
     ? `too small to conclude: ${report.small_n_reasons.join('; ')}`
     : 'sample size is large enough to compare';
+  const details = keys.flatMap((key) => detailRows(key, report.variants[key]))
+    .map(([label, value]) => `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`).join('');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -408,24 +406,29 @@ export function formatHtml(report) {
 </style>
 </head>
 <body>
-<h1>Conductor vs Monolith</h1>
+<h1>${report.by === 'tool' ? 'Session metrics by harness' : 'Conductor vs Monolith'}</h1>
 <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
 <p class="flag">${escapeHtml(flag)}</p>
 <p>Thresholds: tasks &lt; ${report.thresholds.tasks}, PRs &lt; ${report.thresholds.prs}. Tokens stay blank when the host did not report them.</p>
+<table><tbody>${details}</tbody></table>
 </body>
 </html>
 `;
 }
 
 function usage() {
-  return `usage: agent-harness kpi report [--since 30d] [--by variant|tool] [--json | --html] [--no-live] [--log path]
+  return `usage: agent-harness kpi report [--since 30d] [--session ID] [--by variant|tool] [--json | --html] [--no-live] [--log path]
 Reads the local JSONL KPI log and prints Conductor next to Monolith.
 --no-live skips read-only gh lookups for CI, merge time, and revert rate.
 `;
 }
 
-function defaultLog() {
-  return process.env.AGENT_HARNESS_KPI_LOG || path.join(os.homedir(), '.agent-harness', 'kpi', 'events.jsonl');
+export function defaultLog(env = process.env, platform = process.platform) {
+  const home = env.HOME || os.homedir();
+  const log = env.AGENT_HARNESS_KPI_LOG || `${home}/.agent-harness/kpi/events.jsonl`;
+  // Git Bash can pass /c/Users/... even when Node runs natively on Windows.
+  if (platform === 'win32') return path.win32.normalize(log.replace(/^\/(?:cygdrive\/)?([a-z])\//i, '$1:/'));
+  return path.normalize(log);
 }
 
 export function reportMain(argv, io = {}) {
@@ -443,6 +446,9 @@ export function reportMain(argv, io = {}) {
     else if (arg === '--since') {
       opts.since = argv[++i];
       if (!opts.since) throw new Error('--since needs a value');
+    } else if (arg === '--session') {
+      opts.session = cleanSession(argv[++i]);
+      if (!opts.session) throw new Error('--session needs a session id');
     } else if (arg === '--by') {
       opts.by = argv[++i];
       if (!opts.by) throw new Error('--by needs variant or tool');
@@ -460,6 +466,7 @@ export function reportMain(argv, io = {}) {
   const since = parseSince(opts.since);
   const text = opts.log && fs.existsSync(opts.log) ? fs.readFileSync(opts.log, 'utf8') : '';
   let events = readEvents(text);
+  if (opts.session) events = events.filter(event => event.session_id === opts.session);
   if (opts.live && collectPrNumbers(events).length > 0) {
     try {
       events = events.concat(liveOutcomeEvents(events, exec));

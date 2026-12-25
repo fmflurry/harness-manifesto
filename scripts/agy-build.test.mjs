@@ -439,6 +439,14 @@ test('agy-adapter.sh translates Antigravity hooks end-to-end with strict protojs
     toolCall: { id: 't11', name: 'invoke_subagent', args: { Subagents: [{ TypeName: 'code-reviewer', Role: 'Reviewer', Prompt: 'SUPER_SECRET_PROMPT' }] } },
   });
   assert.equal(preSubagent.decision, 'allow');
+  runHook('./scripts/hooks/pre-tool-use.sh', 'PreToolUse', {
+    conversationId: 'c-kpi', cwd: rg, hookEventName: 'PreToolUse',
+    toolCall: { id: 't12', name: 'ask_question', args: { Questions: ['SUPER_SECRET_PROMPT', 'another'] } },
+  });
+  runHook('./scripts/hooks/pre-tool-use.sh', 'PreToolUse', {
+    conversationId: 'c-kpi', cwd: rg, hookEventName: 'PreToolUse',
+    toolCall: { id: 't13', name: 'lookup_skills', args: { skill_names: ['verify', 'ship', '/private/SUPER_SECRET_ARG'] } },
+  });
 
   // 10. Stop stop.sh & blocking hook stub
   const stopOk = runHook('./scripts/hooks/stop.sh', 'Stop', {
@@ -448,6 +456,10 @@ test('agy-adapter.sh translates Antigravity hooks end-to-end with strict protojs
     fullyIdle: true,
     continuationActive: false,
     transcriptPath: '',
+    model: 'gemini-3',
+    reasoningEffort: 'high',
+    userTurns: 3,
+    usageMetadata: { promptTokenCount: 95, candidatesTokenCount: 6, cachedContentTokenCount: 8, thoughtsTokenCount: 4 },
   });
   assert.deepEqual(stopOk, {});
 
@@ -479,9 +491,17 @@ test('agy-adapter.sh translates Antigravity hooks end-to-end with strict protojs
   const subSpawn = events.find((e) => e.kind === 'subagent_spawn' && e.call_id === 't11');
   assert.equal(subSpawn?.tool, 'agy');
   assert.equal(subSpawn?.agent, 'code-reviewer');
+  assert.equal(events.find(e => e.call_id === 't12' && e.kind === 'tool_call')?.questions, 2);
+  assert.deepEqual(events.find(e => e.call_id === 't13' && e.kind === 'tool_call')?.skill_names, ['verify', 'ship']);
   const sessionEnd = events.find((e) => e.kind === 'session_end' && e.session_id === 'c-kpi');
   assert.equal(sessionEnd?.tool, 'agy');
-  assert.equal(sessionEnd?.tokens, null);
+  assert.deepEqual(sessionEnd.models, ['gemini-3']);
+  assert.deepEqual(sessionEnd.reasoning_efforts, ['high']);
+  assert.equal(sessionEnd.user_turns, 3);
+  assert.equal(sessionEnd.input_tokens, 95);
+  assert.equal(sessionEnd.output_tokens, 6);
+  assert.equal(sessionEnd.cache_read_tokens, 8);
+  assert.equal(sessionEnd.reasoning_tokens, 4);
 });
 
 test('install-agy.sh handles global install, variant switch, local install, symlink guard, and uninstall', (t) => {

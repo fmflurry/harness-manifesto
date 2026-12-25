@@ -1,0 +1,52 @@
+{
+  "feature": {
+    "repo": "fmflurry/harness-manifesto",
+    "branch": "feat/session-metrics",
+    "pr": null
+  },
+  "prs": [],
+  "wall_ms": null,
+  "active_ms": null,
+  "idle_gap_min": 5,
+  "sessions": {
+    "cursor": null,
+    "claude": null,
+    "opencode": null,
+    "agy": null,
+    "codex": null,
+    "vibe": null
+  },
+  "tools": [],
+  "skills": [],
+  "agents": [],
+  "tool_failures": null,
+  "failure_tools": [],
+  "duration_ms": null,
+  "guard_blocks": null,
+  "guards": {},
+  "review_rounds": null,
+  "fix_rounds": null,
+  "tokens": null,
+  "input_tokens": null,
+  "output_tokens": null,
+  "cache_read_tokens": null,
+  "cache_write_tokens": null,
+  "reasoning_tokens": null,
+  "user_turns": null,
+  "iterations": null,
+  "questions": null,
+  "models": [],
+  "reasoning_efforts": [],
+  "tokens_known": 0,
+  "events": 0,
+  "first_ts": null,
+  "last_ts": null,
+  "partial": true,
+  "coverage": {
+    "collected": false,
+    "reason": "empty selection",
+    "warnings": [
+      "empty selection"
+    ]
+  }
+}

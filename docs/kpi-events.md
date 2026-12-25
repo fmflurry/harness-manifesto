@@ -2,9 +2,9 @@
 
 Local JSONL log at `~/.agent-harness/kpi/events.jsonl`. `AGENT_HARNESS_KPI_LOG` changes the path. `AGENT_HARNESS_KPI=0` writes nothing. A missing `jq` exits 0 and writes nothing. Hooks never block the tool.
 
-One JSON object per line. Unknown fields are ignored by `agent-harness kpi report`. The report counts `tool_call` only; `tool_result` does not add a tool call.
+One JSON object per line. Unknown fields are ignored by `agent-harness kpi report`. Reports reconcile live calls with transcript counts. A `tool_result` never adds a call.
 
-The log has no prompts, tool arguments, secrets, or absolute paths. `skill` and `agent` are the only free-text fields, and both must match the patterns below or they are dropped.
+The log has no prompts, tool arguments, secrets, or absolute paths. The collector keeps validated identifiers, counts and effort labels. It discards prompts, question text, answers, thinking content and tool arguments.
 
 ## Fields on every line
 
@@ -14,18 +14,30 @@ The log has no prompts, tool arguments, secrets, or absolute paths. `skill` and 
 | `kind` | string | One of the kinds below |
 | `variant` | string | `conductor`, `monolith`, or `unknown`. `orchestration` is stored as `conductor` |
 | `harness_version` | string | Plugin version, currently stamped from `AGENT_HARNESS_VERSION` |
-| `tool` | string | `opencode`, `claude`, `cursor`, `agy`, or `codex`. A CLI event with no host signal is `unattributed` |
+| `tool` | string | `opencode`, `claude`, `cursor`, `agy`, `codex`, or `vibe`. A CLI event with no host signal is `unattributed` |
 | `repo` | string | `owner/name` of the worktree the event ran in. Worktrees of one clone share that origin. Otherwise the repo directory name or a short hash |
 | `branch` | string | Branch of that worktree (`git rev-parse --abbrev-ref HEAD`), or `unknown` |
 | `session_id` | string | Host session id, or a short hash when the raw id is not a safe token. `unknown` when absent |
-| `tokens` | number or null | Input tokens plus output tokens. Cache and reasoning are not included. Null when unknown |
+| `tokens` | number or null | Host input plus output, or a reported scalar when no breakdown is available. Null when unknown |
 
 ## Optional fields
 
 | Field | Type | When |
 | --- | --- | --- |
+| `models` | string[] | Distinct model IDs, optionally prefixed by `provider/`, up to 128 characters each |
+| `reasoning_efforts` | string[] | Recognized settings such as `high`, `xhigh`, `adaptive`, or `disabled` |
+| `input_tokens`, `output_tokens` | number | Host-reported counts |
+| `cache_read_tokens`, `cache_write_tokens` | number | Cached input read and new cache entries written |
+| `reasoning_tokens` | number | Host-reported thinking or reasoning tokens |
+| `iterations` | number | Assistant replies or completed model steps |
+| `user_turns` | number | User submissions, excluding tool results |
+| `questions` | number | Individual questions in structured question tools. One per call if the question list is missing |
+| `usage_snapshot` | boolean | Cumulative counters for this session |
+| `tools`, `skills` | object | Snapshot counts keyed by validated names |
+| `skill_names` | string[] | Multiple skills requested in one tool call |
+| `agent_id` | string | Distinguishes children sharing a parent session ID |
 | `tool_name` | string | Tool call or tool result. `^[A-Za-z0-9._:-]{1,64}$` |
-| `skill` | string | Tool name is Skill, `skill`, `use_skill`, or `load_skill`. Taken from `skill`, `skill_name`, `name`, `id`, or a leading-slash command. `^[a-z0-9:-]{1,64}$` after lowercasing and stripping a leading `/` |
+| `skill` | string | Tool name is Skill, `skill`, `use_skill`, `lookup_skill`, or `load_skill`. Taken from `skill`, `skill_name`, `name`, `id`, or a leading-slash command. `^[a-z0-9:-]{1,64}$` after lowercasing and stripping a leading `/` |
 | `call_id` | string | Optional. The host `tool_use_id` when it matches `^[A-Za-z0-9._:-]{1,80}$`. A second write with the same id, kind, and timestamp is dropped. Not a report field |
 | `agent` | string | `subagent_type` on Task/Agent (OpenCode: `task`) and on `subagent_spawn` / `subagent_stop`. `^[A-Za-z0-9._:-]{1,64}$` |
 | `duration_ms` | number or null | On `tool_result`. Null when the host did not send a duration. Non-negative and below 24 hours |
@@ -54,7 +66,7 @@ The log has no prompts, tool arguments, secrets, or absolute paths. `skill` and 
 
 ## Kinds
 
-`session_start`, `session_end`, `tool_call`, `tool_result`, `subagent_spawn`, `subagent_stop`, `guard_block`, `review_round`, `fix_round`, `ship`, `pr_open`, `eval_result`, `pr_outcome`, `session_bind`.
+`session_start`, `session_end`, `session_usage`, `user_turn`, `tool_call`, `tool_result`, `subagent_spawn`, `subagent_stop`, `guard_block`, `review_round`, `fix_round`, `ship`, `pr_open`, `eval_result`, `pr_outcome`, `session_bind`.
 
 `session_bind` records that a session is working in a worktree. It stores `repo`, `branch`, `tool`, and `session_id` only. `ship-init` writes one after it creates the worktree. `goal` writes one when the current checkout, or the worktree a review enters, is a linked worktree (its git dir differs from the common git dir). The main checkout is not bound.
 
@@ -76,47 +88,36 @@ Claude `PreToolUse` and the Cursor adapter export those hints before `kpi-emit.s
 
 CLI events (`goal` reviews, the git guard) copy a session id from `HARNESS_SESSION_ID`, `AGENT_HARNESS_SESSION_ID`, `OPENCODE_SESSION_ID`, `CURSOR_SESSION_ID`, or `CLAUDE_SESSION_ID` when one of those is set. The host comes from `AGENT_HARNESS_TOOL`, or from the Cursor, OpenCode, or Claude environment. When neither is available the event stays `session_id: unknown`, `tool: unattributed`, and `marked` names the gap. `unknown` is not counted as a session.
 
-## Where each host writes
+## Session capture
 
-Claude Code:
+Use Bash (Git Bash on Windows), jq and Node.js 22.6 or newer. Reinstall after an upgrade to copy the helper and register new hooks. JSONL transcripts are read locally up to 64 MiB. Malformed lines are skipped. Missing, unreadable and larger files leave the hook counters intact. Capture only uses the file supplied by the host or explicitly selected for import.
 
-- `PreToolUse` in `.claude/hooks/pre-tool-use.sh` writes `tool_call`. Skill adds `skill`. Task or Agent also writes `subagent_spawn` with `agent`.
-- `PostToolUse` runs `.claude/hooks/kpi-emit.sh` and writes `tool_result`.
-- `Stop` pipes the hook payload to `kpi-emit.sh`. Kind `session_end`. When `transcript_path` is a readable file of at most 8 MiB, `tokens` is the sum of `input_tokens` and `output_tokens` (or `input` and `output`) across records, and that sum replaces a number on the payload. A missing, unreadable, or larger file leaves the payload total when that total is a sanitised number; otherwise `tokens` is null.
-- `SubagentStop` pipes to `kpi-emit.sh`. `agent` comes from `subagent_type` or `agent_type` when that value matches the pattern. Otherwise the hook reads the agent name from `agent_transcript_path` (first 64 KiB) or `transcript_path` (last 256 KiB, then the first 64 KiB). The path is not written.
+| Host | Sources |
+| --- | --- |
+| Claude Code | Prompt submissions, pre/post tool hooks, Stop and SubagentStop. Repeated assistant message IDs update one reply. Child usage comes from `agent_transcript_path` only. |
+| Cursor | Prompt, tool, stop, session and child hooks. Uses reported usage and compatible JSONL messages when available. |
+| Codex | Prompt and tool hooks, rollout `turn_context`, `event_msg` and `response_item` records. A Stop writes `session_usage`. SessionEnd closes the thread. Changes in cumulative token usage count model steps, including tool-only steps. |
+| Antigravity | Session, tool and Stop hooks. Reads usage metadata, including Gemini cache and thinking counters, and supports multi-skill lookups. |
+| OpenCode | Session steps, user inbox items, skill activations, tool hooks and usage updates. Session totals take precedence over step totals. Idle and deletion emit snapshots. |
+| Vibe | CLI attribution and explicit import. The integration does not register session hooks. A saved `meta.json` supplies `token_usage` and the configured model when present. A compatible message log supplies turns and tool calls. |
 
-Cursor:
+Run these commands from the relevant worktree. Give related files the same host and session ID. An import records a snapshot at import time. It cannot reconstruct historical event timing.
 
-- `preToolUse` goes through `cursor-adapter.sh` to `pre-tool-use.sh` (`tool_call`, `skill`, `agent`).
-- `postToolUse` goes through `cursor-adapter.sh` to `kpi-emit.sh` (`tool_result`). The adapter stdout is `{}`. Tool output and shell commands are not forwarded.
-- `sessionStart`, `sessionEnd`, and `subagentStop` are registered. `subagent_type` becomes `agent`. `tokens` is null. Payload usage and transcripts are ignored.
-- `scripts/cursor-plugin/lib.mjs` builds `postToolUse` from the Claude `PostToolUse` hook, for both the Monolith and Conductor plugin builds.
+```bash
+agent-harness kpi import --host vibe --session example --transcript "/path/to/meta.json"
+agent-harness kpi report --session example --by tool --no-live
+agent-harness kpi report --by tool --json --no-live
+```
 
-Codex (`codex`)
+The importer also reads JSONL with user and assistant roles, assistant `usage`, Claude tool-use blocks, OpenAI-style `tool_calls` or Codex rollout records. It accepts the six host names above in their journal form. No session directories are searched.
 
-- The plugin adapter emits session start and end, tool calls and results, subagent stops and guard blocks. A turn ending with `Stop` leaves the session open.
-- The adapter only passes event metadata to the shared emitter. Tool arguments, output, prompts and transcript paths stay out of the log. Token totals remain unknown.
-- The bundled CLI tags checker events as Codex. Set `AGENT_HARNESS_KPI=0` to disable hook logging.
+Reports take the highest observed cumulative value for each counter within a host and session, distinguishing child IDs where available. For each tool and skill, the larger of the live and snapshot counts wins. This prevents a second Stop, a repeated import or a transcript overlapping live hooks from counting the same activity twice. The totals cover observed data only. With `--since` or a branch filter a selected snapshot may include earlier work from that session.
 
-Antigravity (`agy`):
+Input and output follow each provider's accounting. For example, Codex includes cached input in input tokens and reasoning in output tokens. Claude reports cache reads and creation separately. Adding all five fields together can double-count tokens. A missing field is unknown. A reported zero is preserved. Questions in ordinary prose are outside the structured question count.
 
-- `PreToolUse` goes through `agy-adapter.sh` to `pre-tool-use.sh` (`tool_call`, `skill`, `agent`).
-- `PostToolUse` goes through `agy-adapter.sh` to `kpi-emit.sh` (`tool_result`). The adapter stdout is `{}`. Tool output and shell commands are not forwarded.
-- `SessionStart` (`kpi-emit.sh`) writes `session_start`. `Stop` (`stop.sh`) writes `session_end`. `tokens` is null. Transcripts are ignored.
+`install.sh` merges `SessionStart`, `UserPromptSubmit` and `PostToolUse` commands for `kpi-emit.sh` into Claude settings. Global installs use `~/.claude/hooks`. Project installs (`--local`) use `bash "$CLAUDE_PROJECT_DIR/.claude/hooks/kpi-emit.sh"`. Conductor and Monolith share that merge. The merge keeps one command per event, matcher, and script. A matcher of `*`, an empty matcher, and a missing matcher are the same match-all.
 
-OpenCode (`plugins/kpi/index.ts`):
-
-- `tool.execute.before` writes `tool_call`. A `skill` tool adds `skill`. A `task` or `agent` tool also writes `subagent_spawn` with `agent`. A shell tool's `workdir` and `command`, and a read or edit `filePath`, choose the worktree. The command is not an argument of the KPI hook.
-- `tool.execute.after` writes `tool_result` with `ok` and `duration_ms` measured in the plugin. Arguments and outputs are not forwarded. The same worktree hints apply.
-- `session.created` writes `session_start`, or `subagent_spawn` with `agent` when `parentID` is set.
-- `message.updated` stores the latest input+output total per message id. It does not write a line.
-- `session.idle` and `session.deleted` write `session_end` for a root session, or `subagent_stop` with `agent` for a child session. `tokens` is the sum of the stored message totals.
-
-`install.sh` merges `SessionStart` and `PostToolUse` commands for `kpi-emit.sh` into Claude settings. Global installs use `~/.claude/hooks`. Project installs (`--local`) use `bash "$CLAUDE_PROJECT_DIR/.claude/hooks/kpi-emit.sh"`. Conductor and Monolith share that merge. The merge keeps one command per event, matcher, and script. A matcher of `*`, an empty matcher, and a missing matcher are the same match-all.
-
-The user-level `~/.claude/hooks/kpi-emit.sh` writes the event. It returns without writing only when `.claude/settings.json` or `.claude/settings.local.json` in that checkout also runs a different `kpi-emit.sh`, such as the `$CLAUDE_PROJECT_DIR` project install. A vendored copy that those settings do not call does not swallow the event. When it does skip, it prints `kpi-emit: skipped, project hook is registered` on stderr. A second `session_start`, `session_end`, or `subagent_stop` for the same session in the same second is dropped, and stderr says `kpi-emit: skipped duplicate`. Outside the test suite the hook detaches and that stderr is discarded; the feature report still names a missing log or an empty selection.
-
-OpenCode 2 `session.created` and `session.moved` carry `data.location.directory`. The plugin keeps that directory for the session and passes it to the hook. A later tool call uses it when the tool input has no `workdir` and no file path. `session.usage.updated` and `session.usage.recorded` store `tokens.input` plus `tokens.output` (cache and reasoning stay out). `session.idle` and `session.deleted` emit that total. The skill tool's `id` is the skill name. The report does not read `opencode.db`.
+The user-level `~/.claude/hooks/kpi-emit.sh` writes the event. It returns without writing only when `.claude/settings.json` or `.claude/settings.local.json` in that checkout also runs a different `kpi-emit.sh`, such as the `$CLAUDE_PROJECT_DIR` project install. A vendored copy that those settings do not call does not swallow the event. When it does skip, it prints `kpi-emit: skipped, project hook is registered` on stderr. A second non-snapshot `session_start`, `session_end`, or `subagent_stop` for the same session in the same second is dropped, and stderr says `kpi-emit: skipped duplicate`. Outside the test suite the hook detaches and that stderr is discarded; the feature report still names a missing log or an empty selection.
 
 ## Feature report
 
@@ -134,13 +135,15 @@ The text report, and the sanitised `docs/pr-reports/<branch-slug>.metrics.json` 
 | --- | --- |
 | Wall | Last event time minus first event time |
 | Active | Sum of gaps between events. A gap longer than `--gap` minutes is idle and is left out. The default is 5 |
-| Sessions | Distinct `session_id` per host (`cursor`, `claude`, `opencode`) among `tool_call`, `tool_result`, `session_start`, `session_end`, `subagent_spawn`, and `subagent_stop`. `N/A` when those events were not collected. A real zero means the log was collected and that host had no session |
-| Tools and skills | Counts of `tool_call` only. `tool_result` does not add a call |
+| Sessions | Distinct `session_id` per host among `user_turn`, `session_usage`, `tool_call`, `tool_result`, `session_start`, `session_end`, `subagent_spawn`, and `subagent_stop`. `N/A` when those events were not collected. A real zero means the log was collected and that host had no session |
+| Tools and skills | Live and snapshot counts reconciled per session. JSON includes all observed names. Text and PR panels display the top eight |
 | Agents | `tool_call` counts for `main`, or for a subagent when the event's session is that child. A Task/Agent call on the parent session stays on `main`. A subagent with no tool calls of its own is counted once per spawn |
 | Failures and durations | `tool_result` with `ok: false`, and `duration_ms` when it is a non-negative number below 24 hours |
 | Guard blocks | `guard_block` events, split by `git`, `ask`, `secret`, `budget`, and `pr-visual-report`. A repeated block with the same timestamp, guard, repo, branch, session, variant, and tool is counted once |
 | Review and fix rounds | `review_round` and `fix_round` events. If those events are absent, the report uses `review_rounds` or `fix_iterations` from a later outcome |
-| Tokens | Sum of `session_end` and `subagent_stop` totals. `n/a` when none of those events carried a number |
+| Models and reasoning | Distinct observed model IDs and effort labels |
+| Interaction | User turns, model iterations and structured questions |
+| Tokens | Sum of known session totals, including child usage. The breakdown shows input, output, cache reads and writes, and reasoning |
 
 `N/A` in the sessions, failure, guard, review, fix, tool, skill, and agent cells means the value was not collected. `n/a` on wall, active, and tokens still means the host sent no number. The JSON uses `null` for `N/A` and a number, including `0`, when the value was collected.
 

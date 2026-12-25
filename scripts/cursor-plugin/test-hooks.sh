@@ -11,6 +11,11 @@ fixtures="$here/fixtures"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export TMPDIR="$work" XDG_CACHE_HOME="$work/cache"
+# Only the explicit KPI cases below may write events, and those use a temporary log.
+export AGENT_HARNESS_KPI=0
+case "${OSTYPE:-}" in
+  msys*|cygwin*|win32*) jq() { command jq "$@" | tr -d '\r'; return "${PIPESTATUS[0]}"; } ;;
+esac
 
 mkdir -p "$work/stub" "$work/nortk"
 cat > "$work/stub/rtk" <<'STUB'
@@ -84,6 +89,17 @@ check "postToolUse hides the tool output" "$(grep -c SUPER_SECRET_OUTPUT <<<"$ou
 out="$(printf 'not json' | AGENT_HARNESS_TEST=1 adapter kpi-emit.sh postToolUse)"; rc=$?
 check "malformed stdin postToolUse: exit 0" "$rc" "0"
 check "malformed stdin postToolUse: empty object" "$(jq -c . <<<"$out")" '{}'
+
+(
+  export AGENT_HARNESS_TEST=1 AGENT_HARNESS_KPI=1 AGENT_HARNESS_KPI_LOG="$work/events.jsonl"
+  out="$(printf '%s' '{"conversation_id":"c","prompt":"SECRET_PROMPT"}' | adapter kpi-emit.sh beforeSubmitPrompt)"
+  check "KPI prompt allows submission" "$(jq -r '.continue' <<<"$out")" "true"
+  printf '%s' '{"conversation_id":"c","model":"composer-2.5","usage":{"input_tokens":11,"output_tokens":9},"reasoning_effort":"low"}' | adapter kpi-emit.sh sessionEnd >/dev/null
+  check "Cursor records the user turn" "$(jq -rs '[.[]|select(.kind=="user_turn")]|length' "$AGENT_HARNESS_KPI_LOG")" "1"
+  check "Cursor usage" "$(jq -rs '.[-1]|[.models[0],.reasoning_efforts[0],.input_tokens,.output_tokens]|join(" ")' "$AGENT_HARNESS_KPI_LOG")" "composer-2.5 low 11 9"
+  check "Cursor hides prompts" "$(grep -c SECRET_PROMPT "$AGENT_HARNESS_KPI_LOG" || true)" "0"
+  exit "$fail"
+) || fail=1
 
 cat > "$work/ask-hook.sh" <<'HOOK'
 #!/bin/sh

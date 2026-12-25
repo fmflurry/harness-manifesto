@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import path from "node:path";
 import {
   attributionOf,
   createKpiState,
@@ -20,7 +21,7 @@ test("shell attribution names the workdir and command without putting them in KP
     command: "git -C /wt status SUPER_SECRET",
     workdir: "wt",
   }, "/session");
-  assert.equal(hint.cwd, "/session/wt");
+  assert.equal(hint.cwd, path.resolve("/session", "wt"));
   assert.match(hint.command, /git -C \/wt status/);
   assert.equal(hint.file, "");
   const file = attributionOf("read", { filePath: "/wt/README.md", note: "SUPER_SECRET" }, "/session");
@@ -81,7 +82,7 @@ test("OpenCode message usage lands on the session end and the subagent stop", ()
   assert.deepEqual(onSessionEnded(root, { info: { id: "root-1" } }), [
     "session_end",
     "session=root-1",
-    "tokens=9",
+    "tokens=9", "input_tokens=3", "output_tokens=6", "iterations=2", "usage_snapshot=true",
   ]);
 
   const child = createKpiState();
@@ -104,7 +105,7 @@ test("OpenCode message usage lands on the session end and the subagent stop", ()
   assert.deepEqual(onOpenCodeEvent(child, {
     type: "session.idle",
     properties: { sessionID: "child-1" },
-  }), [["subagent_stop", "session=child-1", "agent=coder", "tokens=10"]]);
+  }), [["subagent_stop", "session=child-1", "agent=coder", "tokens=10", "input_tokens=4", "output_tokens=6", "iterations=1", "usage_snapshot=true"]]);
 });
 
 test("OpenCode 2 skill id and session location reach the KPI args", () => {
@@ -141,7 +142,8 @@ test("OpenCode 2 skill id and session location reach the KPI args", () => {
   assert.deepEqual(ended.batches, [[
     "session_end",
     "session=ses_01ARZ3NDEKTSV4RRFFQ69G5FAV",
-    "tokens=11",
+    "tokens=11", "input_tokens=3", "output_tokens=8", "cache_read_tokens=5",
+    "cache_write_tokens=1", "reasoning_tokens=9", "usage_snapshot=true",
   ]]);
   const busIdle = onOpenCodeV2(state, {
     type: "session.idle",
@@ -214,4 +216,102 @@ test("OpenCode tool hooks record skill, agent, duration, and ok without args", (
   assert.equal(JSON.stringify(failed).includes("secret"), false);
   assert.equal(JSON.stringify(spawn).includes("SUPER_SECRET"), false);
   assert.equal(JSON.stringify(spawn).includes("/var/secret"), false);
+});
+
+test("OpenCode 2 counts real turns and completed steps once and prefers session totals", () => {
+  const state = createKpiState();
+  const send = (type: string, data = {}) => onOpenCodeV2(state, { type, data: { sessionID: "s", ...data } });
+  send("session.inbox.enqueued", { inboxID: "i1", item: { type: "synthetic" } });
+  for (let i = 0; i < 2; i++) {
+    send("session.inbox.enqueued", { inboxID: "i2", item: { type: "user", payload: { text: "PRIVATE" } } });
+    send("session.step.started", { assistantMessageID: "a1", model: { id: "gpt-5", providerID: "openai", variant: "high" } });
+    send("session.step.ended", { assistantMessageID: "a1", tokens: { input: 20, output: 4 } });
+  }
+  send("session.step.started", { assistantMessageID: "a2", model: { id: "model-2", variant: "PRIVATE" } });
+  send("session.step.ended", { assistantMessageID: "a2", tokens: { input: 3, output: 2 } });
+  assert.ok(send("session.idle").batches[0].includes("tokens=29"));
+  send("session.usage.updated", { tokens: { input: 20, output: 4 } });
+  send("session.usage.updated", { tokens: { input: 23, output: 8, cache: { read: 100, write: 0 }, reasoning: 3 } });
+  const expected = [[
+    "session_end", "session=s", "tokens=31", "input_tokens=23", "output_tokens=8",
+    "cache_read_tokens=100", "cache_write_tokens=0", "reasoning_tokens=3",
+    "user_turns=1", "iterations=2", "models=openai/gpt-5,model-2", "reasoning_efforts=high", "usage_snapshot=true",
+  ]];
+  assert.deepEqual(send("session.idle").batches, expected);
+  assert.deepEqual(send("session.deleted").batches, expected);
+});
+
+test("OpenCode question counts keep no text and apply only to calls", () => {
+  const state = createKpiState();
+  const args = { questions: [{ question: "PRIVATE" }, { question: "PRIVATE" }] };
+  const input = { tool: "question", sessionID: "s" };
+  assert.deepEqual(onToolBefore(state, input, args), [
+    ["tool_call", "tool_name=question", "session=s", "questions=2"],
+  ]);
+  assert.deepEqual(onToolAfter(state, { ...input, args }, {}), [
+    "tool_result", "tool_name=question", "ok=true", "session=s",
+  ]);
+});
+
+test("OpenCode message snapshots retain older totals and discard unsafe labels", () => {
+  const state = createKpiState();
+  const send = (id: string, info: object) => onMessageUpdated(state, { info: { sessionID: "s", id, ...info } });
+  send("u", { role: "user", text: "PRIVATE" });
+  send("u", { role: "user" });
+  for (let i = 0; i < 405; i++) {
+    send("a" + i, { role: "assistant", modelID: i % 2 ? "../PRIVATE" : "C:/PRIVATE", variant: "PRIVATE", tokens: { input: 1, output: 2 } });
+  }
+  send("a404", { role: "assistant", modelID: "abc", variant: "max", tokens: { input: 0, output: 2 } });
+  assert.deepEqual(onSessionEnded(state, { sessionID: "s" }), [
+    "session_end", "session=s", "tokens=1214", "input_tokens=404", "output_tokens=810",
+    "user_turns=1", "iterations=405", "models=abc", "reasoning_efforts=max", "usage_snapshot=true",
+  ]);
+});
+
+test("OpenCode activation counts are cumulative, session scoped and ignore replayed events", () => {
+  const state = createKpiState();
+  const activate = (id: string, name: string) => onOpenCodeV2(state, {
+    type: "session.skill.activated", id, data: { sessionID: "s", name, text: "PRIVATE" },
+  });
+  activate("i1", "OpsX:Archive");
+  activate("i1", "OpsX:Archive");
+  activate("i2", "OpsX:Archive");
+  activate("i3", "../PRIVATE");
+  activate("i4", "why");
+  assert.deepEqual(onSessionEnded(state, { sessionID: "s" }), [
+    "session_end", "session=s", "skills=opsx:archive:2,why:1", "usage_snapshot=true",
+  ]);
+  assert.deepEqual(onSessionEnded(state, { sessionID: "another" }), ["session_end", "session=another"]);
+});
+
+test("OpenCode keeps valid counters when a later message is metadata only", () => {
+  const state = createKpiState();
+  const info = { id: "a1", sessionID: "s", role: "assistant" };
+  onMessageUpdated(state, { ...info, tokens: { input: 5, output: 1, reasoning: 1.5 } });
+  onMessageUpdated(state, { ...info, modelID: "name..private" });
+  assert.deepEqual(onSessionEnded(state, { sessionID: "s" }), [
+    "session_end", "session=s", "tokens=6", "input_tokens=5", "output_tokens=1",
+    "iterations=1", "usage_snapshot=true",
+  ]);
+});
+
+test("Windows prefers Git Bash over the WSL launcher, even with spaces in PATH", async () => {
+  const { windowsBash } = await import("./lib/kpi-emit.ts");
+  const path = "C:\\Windows\\System32;.;C:\\Program Files\\Git\\cmd";
+  const files = new Set(["C:\\Windows\\System32\\bash.exe", "C:\\Program Files\\Git\\cmd\\git.exe", "C:\\Program Files\\Git\\bin\\bash.exe"]);
+  assert.equal(windowsBash(path, candidate => files.has(candidate)), "C:\\Program Files\\Git\\bin\\bash.exe");
+});
+
+test("OpenCode durable usage entries accumulate once until a session total is available", () => {
+  const state = createKpiState();
+  const record = (id: string, input: number) => onOpenCodeV2(state, {
+    type: "session.usage.recorded", id, data: { sessionID: "s", source: "generate", tokens: { input, output: 1 } },
+  });
+  const end = () => onSessionEnded(state, { sessionID: "s" });
+  record("one", 4);
+  record("two", 5);
+  record("two", 5);
+  assert.ok(end().includes("tokens=11"));
+  onOpenCodeV2(state, { type: "session.usage.updated", data: { sessionID: "s", tokens: { input: 20, output: 5 } } });
+  assert.ok(end().includes("tokens=25"));
 });

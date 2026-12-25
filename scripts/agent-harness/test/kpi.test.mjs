@@ -60,7 +60,7 @@ test('kpi-emit appends a stamped event and drops prompt text', () => {
   assert.equal(JSON.stringify(lines[0]).includes('tool_input'), false);
 });
 
-test('kpi-emit records Claude token totals and leaves Cursor tokens null', () => {
+test('kpi-emit records Claude and Cursor token totals', () => {
   const home = tmpdir();
   const log = path.join(home, 'events.jsonl');
   const payload = JSON.stringify({
@@ -88,7 +88,7 @@ test('kpi-emit records Claude token totals and leaves Cursor tokens null', () =>
     env: emitEnv(home, cursorLog),
   });
   assert.equal(cursor.status, 0, cursor.stderr);
-  assert.equal(JSON.parse(fs.readFileSync(cursorLog, 'utf8')).tokens, null);
+  assert.equal(JSON.parse(fs.readFileSync(cursorLog, 'utf8')).tokens, 7);
 
   const quiet = tmpdir();
   const skipped = spawnSync('bash', [emit, 'tool_call', 'tool_name=Read'], {
@@ -385,7 +385,7 @@ test('Claude stop sums the transcript and SubagentStop derives the agent', () =>
     usage: { input_tokens: 8, output_tokens: 8 },
   });
   assert.equal(cursor.status, 0, cursor.stderr);
-  assert.equal(linesOf(cursorLog)[0].tokens, null);
+  assert.equal(linesOf(cursorLog)[0].tokens, 10);
   assert.equal(JSON.stringify(linesOf(cursorLog)[0]).includes(transcript), false);
 });
 
@@ -393,7 +393,7 @@ test('an oversized transcript is skipped and a missing jq stays silent', () => {
   const home = tmpdir();
   const file = path.join(home, 'big.jsonl');
   const fd = fs.openSync(file, 'w');
-  fs.writeSync(fd, Buffer.alloc(9 * 1024 * 1024, 0x0a));
+  fs.ftruncateSync(fd, 65 * 1024 * 1024);
   fs.writeSync(fd, Buffer.from('{"message":{"usage":{"input_tokens":5,"output_tokens":5}}}\n'));
   fs.closeSync(fd);
   const log = path.join(home, 'events.jsonl');
@@ -808,7 +808,7 @@ test('report dedupes identical guard blocks and keeps different guards', () => {
   assert.equal(report.variants.monolith.guard_blocks, 2);
 });
 
-test('kpi-emit accepts agy as a host and leaves tokens null', () => {
+test('kpi-emit accepts agy usage', () => {
   const home = tmpdir();
   const log = path.join(home, 'agy.jsonl');
   const payload = JSON.stringify({
@@ -826,7 +826,7 @@ test('kpi-emit accepts agy as a host and leaves tokens null', () => {
   const event = JSON.parse(fs.readFileSync(log, 'utf8'));
   assert.equal(event.kind, 'session_start');
   assert.equal(event.tool, 'agy');
-  assert.equal(event.tokens, null);
+  assert.equal(event.tokens, 30);
 });
 
 function evalAdapter(t, source, task) {
@@ -895,4 +895,109 @@ test('custom review suite compares JSON by value and keeps the reference private
     });
     assert.equal(run.status, code, run.stdout + run.stderr);
   }
+});
+
+test('Claude transcript counts distinct replies, explicit questions and human turns only', () => {
+  const home = tmpdir();
+  const log = path.join(home, 'events.jsonl');
+  const transcript = path.join(home, 'session transcript.jsonl');
+  const assistant = { role: 'assistant', id: 'm', model: 'claude-opus-4-6',
+    usage: { input_tokens: 3, cache_read_input_tokens: 9, cache_creation_input_tokens: 2, output_tokens: 1 },
+    content: [{ type: 'tool_use', id: 'q', name: 'AskUserQuestion', input: { questions: ['private','private'] } }] };
+  fs.writeFileSync(transcript, '\uFEFF' + [
+    { type:'user', message:{content:'private'} },
+    { type:'assistant', message:assistant },
+    { type:'assistant', message:{...assistant, usage:{...assistant.usage, output_tokens:5}} },
+    { type:'user', message:{content:[{type:'tool_result', content:'private'}]} },
+    { type:'assistant', message:{model:'../private', content:[{type:'thinking',thinking:'private'}]} },
+  ].map(row => JSON.stringify(row)).join('\r\n') + '\r\n{"broken"');
+  runEmit(home, log, { hook_event_name:'Stop', session_id:'c', transcript_path:transcript,
+    reasoning_effort:'high', usage:{input_tokens:1234} }, {AGENT_HARNESS_TOOL:'claude'});
+  const [event] = linesOf(log);
+  assert.deepEqual(event.models, ['claude-opus-4-6']);
+  assert.deepEqual(event.reasoning_efforts, ['high']);
+  assert.equal(event.usage_snapshot, true);
+  assert.deepEqual([event.tokens,event.input_tokens,event.output_tokens,event.cache_read_tokens,event.cache_write_tokens], [8,3,5,9,2]);
+  assert.deepEqual([event.iterations,event.user_turns,event.questions], [2,1,2]);
+  assert.deepEqual(event.tools, {AskUserQuestion:1});
+  assert.doesNotMatch(JSON.stringify(event), /private|transcript/);
+});
+
+test('Codex rollout uses cumulative totals once, tracks model switches and tool calls', () => {
+  const home = tmpdir();
+  const log = path.join(home, 'events.jsonl');
+  const transcript = path.join(home, 'rollout.jsonl');
+  const usage = {type:'event_msg', payload:{type:'token_count',info:{
+    total_token_usage:{input_tokens:20, cached_input_tokens:11, output_tokens:8, reasoning_output_tokens:4},
+    last_token_usage:{input_tokens:5}}}};
+  fs.writeFileSync(transcript, [
+    {type:'turn_context',payload:{model:'gpt-5',effort:'low'}},
+    {type:'event_msg',payload:{type:'user_message',message:'private'}},
+    {type:'response_item',payload:{type:'function_call',name:'load_skill',call_id:'1',arguments:'{"name":"ship"}'}},
+    usage, usage,
+    {type:'turn_context',payload:{model:'gpt-5.1',effort:'xhigh'}},
+    {type:'response_item',payload:{type:'message',role:'assistant',content:'private'}},
+  ].map(row=>JSON.stringify(row)).join('\n'));
+  runEmit(home,log,{hook_event_name:'TurnEnd',session_id:'s',transcript_path:transcript},{AGENT_HARNESS_TOOL:'codex'});
+  const [event] = linesOf(log);
+  assert.equal(event.kind,'session_usage');
+  assert.deepEqual(event.models,['gpt-5','gpt-5.1']);
+  assert.deepEqual(event.reasoning_efforts,['low','xhigh']);
+  assert.deepEqual([event.tokens,event.cache_read_tokens,event.reasoning_tokens,event.user_turns],[28,11,4,1]);
+  assert.deepEqual(event.skills,{ship:1});
+  assert.doesNotMatch(JSON.stringify(event),/private|rollout/);
+});
+
+test('OpenCode snapshot fields survive the installed hook protocol', () => {
+  const home = tmpdir();
+  const log = path.join(home, 'events.jsonl');
+  spawnSync('bash',[emit,'session_end','session=s','usage_snapshot=true','input_tokens=5','output_tokens=3',
+    'models=openai/gpt-5,../private','reasoning_efforts=low,private','iterations=1','cache_read_tokens=0'],
+    {env:{...emitEnv(home, log),AGENT_HARNESS_TOOL:'opencode'}});
+  const [event] = linesOf(log);
+  assert.deepEqual(event.models,['openai/gpt-5']);
+  assert.deepEqual(event.reasoning_efforts,['low']);
+  assert.deepEqual([event.tokens,event.cache_read_tokens,event.usage_snapshot,event.iterations],[8,0,true,1]);
+});
+
+test('Vibe session metadata import records usage without environment or paths', () => {
+  const home = tmpdir();
+  const log = path.join(home, 'events.jsonl');
+  const file = path.join(home, 'meta.json');
+  fs.writeFileSync(file, JSON.stringify({session_id:'v',environment:{private:'private'},config:{model_name:'mistral'},
+    token_usage:{input_tokens:22,output_tokens:4,cached_input_tokens:18}},null,2));
+  const result = spawnSync('bash',[path.join(repo,'scripts/agent-harness/kpi.sh'),'import','--host','vibe','--session','v','--transcript',file],
+    {env:emitEnv(home, log),encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  const [event] = linesOf(log);
+  assert.equal(event.tool,'vibe');
+  assert.deepEqual([event.tokens,event.cache_read_tokens,event.models],[26,18,['mistral']]);
+  assert.doesNotMatch(JSON.stringify(event), /private|meta.json/);
+});
+
+test('report can isolate one session while keeping hosts separate', () => {
+  const log = path.join(tmpdir(), 'sessions.jsonl');
+  fs.writeFileSync(log, ['s','other'].map((session_id,i) => JSON.stringify({
+    session_id, tool:'codex', kind:'session_usage', models:['gpt-5'], user_turns:i+1,
+  })).join('\n'));
+  let out;
+  reportMain(['--session','s','--by','tool','--log',log,'--json'], {stdout: text => {out = text;}});
+  assert.equal(JSON.parse(out).variants.codex.user_turns, 1);
+});
+
+test('session counters include tool-only Codex steps and preserve human prompt events', () => {
+  const home = tmpdir();
+  const log = path.join(home, 'events.jsonl');
+  const file = path.join(home, 'steps.jsonl');
+  const usage = n => ({type:'event_msg', payload:{type:'token_count', info:{
+    total_token_usage:{input_tokens:n,output_tokens:n},
+  }}});
+  fs.writeFileSync(file, [usage(4),usage(4),usage(8)].map(row => JSON.stringify(row)).join('\n'));
+  for (const hook_event_name of ['UserPromptSubmit','TurnEnd']) {
+    runEmit(home,log,{hook_event_name,session_id:'s',transcript_path:file,prompt:'private'}, {AGENT_HARNESS_TOOL:'codex'});
+  }
+  const events = linesOf(log);
+  assert.doesNotMatch(JSON.stringify(events),/private/);
+  const row = aggregate(events, {by:'tool'}).variants.codex;
+  assert.deepEqual([row.user_turns,row.iterations,row.tokens],[1,2,16]);
 });

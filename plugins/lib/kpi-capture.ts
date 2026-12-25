@@ -4,17 +4,37 @@ const ID = /^[A-Za-z0-9._:-]{1,200}$/;
 const TOOL = /^[A-Za-z0-9._:-]{1,64}$/;
 const SKILL = /^[a-z0-9:-]{1,64}$/;
 const AGENT = /^[A-Za-z0-9._:-]{1,64}$/;
-const SKILL_TOOL = /^(skill|use_skill|load_skill)$/i;
+const SKILL_TOOL = /^(skill|use_skill|load_skill|lookup_skill)$/i;
 const SPAWN_TOOL = /^(task|agent)$/i;
 const SHELL_TOOL = /^(bash|shell)$/i;
+const QUESTION_TOOL = /^(question|ask_user|ask_user_question|AskUserQuestion|AskQuestion|request_user_input(_async)?)$/i;
+const MODEL = /^(?:[a-zA-Z0-9][a-zA-Z0-9._-]*\/)?[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
+const EFFORT = /^(none|off|disabled|minimal|low|medium|high|xhigh|max|enabled|adaptive|auto|deep|thinking)$/;
 const MESSAGE_CAP = 400;
 const SESSION_CAP = 200;
 const START_CAP = 400;
 
+const COUNTERS = [
+  "tokens", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+  "reasoning_tokens", "user_turns", "iterations",
+] as const;
+type Counts = Partial<Record<typeof COUNTERS[number], number | null>>;
+type SessionMetrics = {
+  messages: Map<string, Counts>;
+  earlier: Counts;
+  recorded: Counts;
+  usageIds: Map<string, boolean>;
+  snapshot?: Counts;
+  models: Set<string>;
+  efforts: Set<string>;
+  skills: Map<string, number>;
+  activations: Map<string, boolean>;
+};
+
 export type KpiState = {
   parent: Map<string, string>;
   agent: Map<string, string>;
-  messages: Map<string, number>;
+  metrics: Map<string, SessionMetrics>;
   started: Map<string, number>;
   dirs: Map<string, string>;
 };
@@ -23,7 +43,7 @@ export function createKpiState(): KpiState {
   return {
     parent: new Map(),
     agent: new Map(),
-    messages: new Map(),
+    metrics: new Map(),
     started: new Map(),
     dirs: new Map(),
   };
@@ -89,22 +109,30 @@ export function sanitiseAgent(value: unknown): string {
 }
 
 function finiteToken(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value >= 1_000_000_000_000) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value >= 1_000_000_000_000) {
     return null;
   }
-  return Math.floor(value);
+  return value;
 }
 
-/** Input plus output only. Cache and reasoning stay out of the KPI total. */
-export function usageTokens(info: unknown): number | null {
-  const rec = asRecord(info);
-  if (!rec) return null;
+function tokenCounts(rec: Record<string, unknown>): Counts {
   const nested = asRecord(rec.tokens) ?? asRecord(rec.usage);
-  if (!nested) return finiteToken(rec.tokens);
+  if (!nested) return { tokens: finiteToken(rec.tokens) };
   const input = finiteToken(nested.input ?? nested.input_tokens);
   const output = finiteToken(nested.output ?? nested.output_tokens);
-  if (input == null && output == null) return null;
-  return (input ?? 0) + (output ?? 0);
+  const cache = asRecord(nested.cache);
+  return {
+    tokens: input == null && output == null ? null : (input ?? 0) + (output ?? 0),
+    input_tokens: input,
+    output_tokens: output,
+    cache_read_tokens: finiteToken(cache?.read ?? nested.cache_read_input_tokens),
+    cache_write_tokens: finiteToken(cache?.write ?? nested.cache_creation_input_tokens),
+    reasoning_tokens: finiteToken(nested.reasoning ?? nested.reasoning_tokens),
+  };
+}
+
+export function usageTokens(info: unknown): number | null {
+  return tokenCounts(asRecord(info) ?? {}).tokens ?? null;
 }
 
 export function skillFrom(args: unknown): string {
@@ -154,22 +182,69 @@ function withSession(args: string[], sid: string): string[] {
   return args;
 }
 
-function withTokens(args: string[], tokens: number | null): string[] {
-  if (tokens != null) args.push(`tokens=${tokens}`);
-  return args;
+function metricsFor(state: KpiState, sid: string): SessionMetrics {
+  const metrics: SessionMetrics = state.metrics.get(sid) ?? {
+    messages: new Map(),
+    earlier: {},
+    recorded: {},
+    usageIds: new Map(),
+    models: new Set(),
+    efforts: new Set(),
+    skills: new Map(),
+    activations: new Map(),
+  };
+  remember(state.metrics, sid, metrics, SESSION_CAP);
+  return metrics;
+}
+
+function recordModel(metrics: SessionMetrics, info: Record<string, unknown>): void {
+  const model = asRecord(info.model);
+  const id = model?.id ?? info.modelID ?? info.model;
+  const provider = sanitiseId(model?.providerID ?? info.providerID);
+  if (typeof id === "string" && id.length <= 128 && MODEL.test(id) && metrics.models.size < 16) {
+    const qualified = provider && !id.includes("/") ? `${provider}/${id}` : id;
+    if (qualified.length <= 128 && !qualified.includes("..") && MODEL.test(qualified)) metrics.models.add(qualified);
+  }
+  const effort = model?.variant ?? info.variant ?? info.reasoning_effort ?? info.reasoningEffort;
+  if (typeof effort === "string" && EFFORT.test(effort)) metrics.efforts.add(effort);
+}
+
+function addCounts(total: Counts, counts: Counts): void {
+  for (const key of COUNTERS) {
+    const n = counts[key];
+    if (n != null) total[key] = (total[key] ?? 0) + n;
+  }
+}
+
+function sessionCounts(metrics: SessionMetrics): Counts {
+  const counts = { ...metrics.earlier };
+  for (const values of metrics.messages.values()) addCounts(counts, values);
+  // Step usage, durable usage records and cumulative updates overlap.
+  // Never sum the three streams. Durable records also cover title and compaction.
+  return Object.assign(counts, metrics.recorded, metrics.snapshot);
 }
 
 export function sessionTokenTotal(state: KpiState, sessionID: string): number | null {
-  const prefix = `${sessionID}\0`;
-  let sum = 0;
-  let any = false;
-  for (const [key, value] of state.messages) {
-    if (!key.startsWith(prefix)) continue;
-    sum += value;
-    any = true;
+  const metrics = state.metrics.get(sessionID);
+  return metrics ? finiteToken(sessionCounts(metrics).tokens) : null;
+}
+
+function withMetrics(args: string[], metrics?: SessionMetrics): string[] {
+  if (!metrics) return args;
+  const counts = sessionCounts(metrics);
+  const start = args.length;
+  for (const key of COUNTERS) {
+    const value = finiteToken(counts[key]);
+    if (value != null) args.push(`${key}=${value}`);
   }
-  if (!any || sum < 0 || sum >= 1_000_000_000_000) return null;
-  return Math.floor(sum);
+  if (metrics.models.size) args.push(`models=${[...metrics.models].join(",")}`);
+  if (metrics.efforts.size) args.push(`reasoning_efforts=${[...metrics.efforts].join(",")}`);
+  if (metrics.skills.size) {
+    const skills = [...metrics.skills].map(([name, count]) => `${name}:${count}`);
+    args.push(`skills=${skills.join(",")}`);
+  }
+  if (args.length > start) args.push("usage_snapshot=true");
+  return args;
 }
 
 export function onSessionCreated(state: KpiState, props: Record<string, unknown>): string[] {
@@ -189,32 +264,36 @@ export function onSessionCreated(state: KpiState, props: Record<string, unknown>
 export function onSessionEnded(state: KpiState, props: Record<string, unknown>): string[] {
   const sid = sessionId(props);
   const parent = sessionParent(props) || (sid ? (state.parent.get(sid) ?? "") : "");
-  const tokens = sid ? sessionTokenTotal(state, sid) : null;
+  const metrics = state.metrics.get(sid);
   if (parent) {
     const agent = sessionAgent(props) || (sid ? (state.agent.get(sid) ?? "") : "");
     if (sid && agent) remember(state.agent, sid, agent, SESSION_CAP);
     const args = withSession(["subagent_stop"], sid);
     if (agent) args.push(`agent=${agent}`);
-    return withTokens(args, tokens);
+    return withMetrics(args, metrics);
   }
-  return withTokens(withSession(["session_end"], sid), tokens);
+  return withMetrics(withSession(["session_end"], sid), metrics);
 }
 
-function messageInfo(props: Record<string, unknown>): Record<string, unknown> | null {
-  return asRecord(props.info) ?? props;
-}
-
-/** Keep the latest input+output total per message. The session end emits it. */
+/** Replace streaming updates by message id. Fold older totals before evicting their ids. */
 export function onMessageUpdated(state: KpiState, props: Record<string, unknown>): void {
-  const info = messageInfo(props);
-  if (!info) return;
+  const info = asRecord(props.info) ?? props;
   const sid = sanitiseId(info.sessionID);
   if (!sid) return;
-  const tokens = usageTokens(info);
-  if (tokens != null) {
-    const mid = sanitiseId(info.id) || "latest";
-    remember(state.messages, `${sid}\0${mid}`, tokens, MESSAGE_CAP);
+  const metrics = metricsFor(state, sid);
+  const mid = sanitiseId(info.id);
+  if (!mid && info.role === "user") return;
+  const counts: Counts = info.role === "user" ? { user_turns: 1 } : tokenCounts(info);
+  if (!Object.values(counts).some(n => n != null)) Object.assign(counts, metrics.messages.get(mid));
+  if (info.role !== "user") {
+    recordModel(metrics, info);
+    if (mid && (info.role === "assistant" || counts.tokens != null)) counts.iterations = 1;
   }
+  if (!metrics.messages.has(mid) && metrics.messages.size >= MESSAGE_CAP) {
+    const oldest = metrics.messages.values().next().value;
+    if (oldest) addCounts(metrics.earlier, oldest);
+  }
+  remember(metrics.messages, mid, counts, MESSAGE_CAP);
   if (!state.parent.has(sid)) return;
   const agent = sanitiseAgent(info.agent) || sanitiseAgent(info.mode) || sanitiseAgent(info.subagent_type);
   if (agent) remember(state.agent, sid, agent, SESSION_CAP);
@@ -251,6 +330,10 @@ export function onToolBefore(
   const sid = sanitiseId(input.sessionID);
   const rawTool = typeof input.tool === "string" ? input.tool : "";
   const call = withSession(["tool_call", `tool_name=${tool}`], sid);
+  if (QUESTION_TOOL.test(rawTool)) {
+    const questions = asRecord(args)?.questions;
+    call.push(`questions=${Array.isArray(questions) ? questions.length : 1}`);
+  }
   if (SKILL_TOOL.test(rawTool)) {
     const skill = skillFrom(args);
     if (skill) call.push(`skill=${skill}`);
@@ -319,7 +402,7 @@ export function sessionFallback(state: KpiState, sessionID: unknown, fallback: s
 
 /**
  * Adapt an OpenCode 2 bus event (`type` + `data`) into KPI hook args.
- * `session.usage.*` only stores the token total. `session.moved` only stores the directory.
+ * Only completed steps count as replies. Inbox items can also be synthetic or compactions.
  */
 export function onOpenCodeV2(state: KpiState, event: Record<string, unknown>): { batches: string[][]; cwd: string } {
   const type = typeof event.type === "string" ? event.type : "";
@@ -356,11 +439,36 @@ export function onOpenCodeV2(state: KpiState, event: Record<string, unknown>): {
       batches: onOpenCodeEvent(state, { type, properties: { sessionID: data.sessionID } }),
     };
   }
-  if (type === "session.usage.updated" || type === "session.usage.recorded") {
-    onOpenCodeEvent(state, {
-      type: "message.updated",
-      properties: { info: { sessionID: data.sessionID, id: "latest", tokens: data.tokens } },
-    });
+  if (sid && (type === "session.usage.updated" || type === "session.usage.recorded")) {
+    const metrics = metricsFor(state, sid);
+    const counts = tokenCounts(data);
+    const id = sanitiseId(event.id);
+    if (type === "session.usage.recorded" && id) {
+      if (!metrics.usageIds.has(id)) {
+        remember(metrics.usageIds, id, true, MESSAGE_CAP);
+        addCounts(metrics.recorded, counts);
+      }
+    } else {
+      for (const key of COUNTERS) {
+        const value = counts[key];
+        if (value != null) (metrics.snapshot ??= {})[key] = value;
+      }
+    }
+    recordModel(metrics, data);
+  } else if (sid && type === "session.skill.activated") {
+    const metrics = metricsFor(state, sid);
+    const skill = sanitiseSkill(data.name) || sanitiseSkill(data.id);
+    const id = sanitiseId(event.id);
+    if (skill && !metrics.activations.has(id) && (metrics.skills.has(skill) || metrics.skills.size < 100)) {
+      if (id) remember(metrics.activations, id, true, MESSAGE_CAP);
+      metrics.skills.set(skill, (metrics.skills.get(skill) ?? 0) + 1);
+    }
+  } else if (sid && type === "session.step.started") {
+    recordModel(metricsFor(state, sid), data);
+  } else if (sid && type === "session.step.ended") {
+    onMessageUpdated(state, { ...data, id: data.assistantMessageID, role: "assistant" });
+  } else if (sid && type === "session.inbox.enqueued" && asRecord(data.item)?.type === "user") {
+    onMessageUpdated(state, { sessionID: sid, id: data.inboxID, role: "user" });
   }
   return { batches: [], cwd: type === "session.moved" ? cwd : "" };
 }

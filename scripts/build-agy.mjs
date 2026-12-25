@@ -321,6 +321,7 @@ function build({ variant, out }) {
     const hooks = agyHooksJson();
     write(out, 'hooks.json', `${JSON.stringify(hooks, null, 2)}\n`);
     write(out, 'scripts/hooks/worktree-guard.mjs', read(path.join(repoDir, '.claude/hooks/worktree-guard.mjs')));
+    write(out, 'scripts/hooks/kpi-usage.mjs', read(path.join(repoDir, '.claude/hooks/kpi-usage.mjs')));
     write(out, 'scripts/hooks/agy-adapter.sh', read(path.join(repoDir, 'scripts/agy/agy-adapter.sh')), 0o755);
     for (const script of [...AGY_HOOK_SCRIPTS, ...AGY_HELPER_SCRIPTS]) {
       write(out, `scripts/hooks/${script}`, portableAgyHookScript(read(path.join(repoDir, '.claude/hooks', script))), 0o755);

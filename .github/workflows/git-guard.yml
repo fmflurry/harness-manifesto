@@ -68,6 +68,9 @@ jobs:
           SCRIPT_MODES_BASE="origin/${{ github.base_ref || 'master' }}" bash scripts/check-script-modes.sh
       - name: Windows cross-platform regression tests
         run: node --test scripts/agent-harness/test/windows-cross-platform.test.mjs scripts/agent-harness/test/session.test.mjs
+      - name: Session metrics across hosts
+        run: |
+          node --test --test-name-pattern='Claude transcript counts|Codex rollout|OpenCode snapshot|Vibe session|session counters include|isolate one session' scripts/agent-harness/test/kpi.test.mjs
       - name: Check evaluation fixtures and reference solutions
         if: matrix.name == 'ubuntu mawk'
         run: node scripts/agent-harness/eval-run.mjs --log "$RUNNER_TEMP/agent-harness-eval.jsonl"

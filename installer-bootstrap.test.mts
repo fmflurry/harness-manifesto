@@ -107,6 +107,9 @@ ${assertions}
 }
 
 function writeFakeNpm(binDir: string): void {
+  // The isolated installer PATH omits rsync when supplied by a user-level package manager.
+  const rsync = spawnSync("bash", ["-c", "type -P rsync"], { encoding: "utf8" });
+  if (rsync.status === 0 && !existsSync("/usr/bin/rsync")) symlinkSync(rsync.stdout.trim(), join(binDir, "rsync"));
   const fakeNpm = join(binDir, "npm");
   writeFileSync(
     fakeNpm,
@@ -1364,6 +1367,7 @@ test("OpenCode local install syncs the repository config payload exactly", () =>
           "agent-harness/hooks/pr-visual-report.sh",
           "agent-harness/hooks/ship-stop-gate.sh",
           "agent-harness/hooks/kpi-emit.sh",
+          "agent-harness/hooks/kpi-usage.mjs",
           "agent-harness/hooks/memory-lint.sh",
           "agent-harness/hooks/cop-review-gate.sh",
           "agent-harness/hooks/goal-state.sh",
@@ -1377,7 +1381,7 @@ test("OpenCode local install syncs the repository config payload exactly", () =>
         `${payloadPath} must match the repository payload exactly`,
       );
     }
-    for (const hook of ["worktree-guard.sh", "worktree-guard.mjs", "autonomy-context.sh", "autonomy-git-guard.sh", "pr-visual-report.sh", "cop-review-gate.sh", "ship-stop-gate.sh", "kpi-emit.sh", "memory-lint.sh", "goal-state.sh"]) {
+    for (const hook of ["worktree-guard.sh", "worktree-guard.mjs", "autonomy-context.sh", "autonomy-git-guard.sh", "pr-visual-report.sh", "cop-review-gate.sh", "ship-stop-gate.sh", "kpi-emit.sh", "kpi-usage.mjs", "memory-lint.sh", "goal-state.sh"]) {
       assert.equal(
         readFileSync(join(installedRoot, "scripts/agent-harness/hooks", hook), "utf8"),
         readFileSync(join(repoRoot, ".claude/hooks", hook), "utf8"),

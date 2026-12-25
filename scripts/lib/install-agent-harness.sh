@@ -16,7 +16,7 @@ _ah_info() {
 write_harness_marker() {
   local tool var
   : > "$1"
-  for tool in gh orca jq; do
+  for tool in gh orca jq node; do
     var="$(printf '%s' "$tool" | tr '[:lower:]' '[:upper:]')"
     printf '%s=%s\n' "$var" "$(type -P "$tool" || true)" >> "$1"
   done
@@ -34,6 +34,7 @@ install_agent_harness_evals() {
     suite="$dest/evals"
     mkdir -p "$suite" "$dest/hooks" || return 1
     cp "$REPO_DIR/.claude/hooks/kpi-emit.sh" "$dest/hooks/kpi-emit.sh" || return 1
+    cp "$REPO_DIR/.claude/hooks/kpi-usage.mjs" "$dest/hooks/kpi-usage.mjs" || return 1
     node --input-type=module - "$REPO_DIR" "$suite" <<'NODE' || return 1
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
