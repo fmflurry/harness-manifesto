@@ -1,513 +1,357 @@
 ---
 name: flurryx
-description: Signal-first reactive state management for Angular. Bridge RxJS streams into cache-aware stores, keyed resources, mirrored state, and replayable history. Use when generating or modifying Angular code that uses flurryx for state management, when a write must invalidate a cached slot, or when scaffolding new feature modules that follow the flurryx facade pattern.
+description: Signal-first reactive state management for Angular. Bridge RxJS streams into cache-aware stores, functional SWR loaders, optimistic updates with automatic rollback, fine-grained selectors, multi-source derivations, persistent hydration, SSR-safe registries, and DevTools. Use when generating or modifying Angular code that uses flurryx for state management, or when scaffolding new feature modules that follow flurryx patterns.
 ---
 
 # flurryx
 
-Signal-first reactive state management for Angular. RxJS in, signals out.
+Signal-first reactive state management for Angular.
 
 ## When to Activate
 
-- Build/modify state with `Store`, `syncToStore`, `syncToKeyedStore`
-- Add facades/services exposing flurryx-backed signals
-- Scaffold feature modules using flurryx for async state, caching, keyed resources
-- Per-entity caches via `KeyedResourceData<TKey, TValue>`
-- Mirroring/derivation: `mirror`, `mirrorSelf`, `derive`, `deriveSelf`, `mirrorKeyed`, `mirrorKey`, `deriveKey`, `collectKeyed`
-- Channel persistence, history, replay, dead-letter recovery
+- Creating or updating Angular state using `Store`, `createLoader`, `createKeyedLoader`, `syncToStore`, or `syncToKeyedStore`
+- Adding optimistic mutations with automatic rollback (`optimisticUpdate`, `optimisticKeyedUpdate`)
+- Reading state via fine-grained signal views (`store.select`, `store.selectKeyed`, `selectResource`, `selectKeyed`)
+- Modeling per-entity caches with `KeyedResourceData<TKey, TValue>` and SWR background revalidation (`isRefreshing`)
+- Wiring cross-store mirroring or multi-source derivations (`mirror`, `mirrorSelf`, `mirrorKeyed`, `derive`, `deriveSelf`, `deriveFrom`)
+- Adding persistent message channels, automatic hydration/migrations (`hydrate`), history bounding (`maxHistory`, `maxMessages`), replay, or dead-letter recovery
+- Configuring SSR-safe or component/route-scoped stores (`STORE_REGISTRY`, `provideStoreRegistry`, `provideStore`, `providedIn: null`)
+- Wiring `@flurryx/devtools` (`createStoreDevtools`, `connectReduxDevTools`, `diffSnapshots`, `exportSession`)
 - Reviewing AI-generated Angular code for flurryx correctness
 
-## Imports
+## Library Anchors (Verify Before Coding)
 
-```ts
-// main API
-import {
-  Store, BaseStore, LazyStore,
-  syncToStore, syncToKeyedStore,
-  SkipIfCached, Loading,
-  clearAllStores,
-  mirrorKey, deriveKey, collectKeyed,
-  cloneValue, createSnapshotRestorePatch,
-  createInMemoryStoreMessageChannel,
-  createStorageStoreMessageChannel,
-  createLocalStorageStoreMessageChannel,
-  createSessionStorageStoreMessageChannel,
-  createCompositeStoreMessageChannel,
-  isKeyedResourceData, createKeyedResourceData, isAnyKeyLoading,
-  CACHE_NO_TIMEOUT, DEFAULT_CACHE_TTL_MS,
-  defaultErrorNormalizer,
-} from 'flurryx';
+Before writing code, verify these anchors exist in the active branch:
 
-import type {
-  ResourceState, StoreEnum, ResourceStatus, ResourceErrors,
-  KeyedResourceData, KeyedResourceKey,
-  StoreSignal, KeyedStoreSignal, KeyedResourceState, ValueOrSignal,
-  StoreOptions, StoreCacheInvalidateEvent,
-  MirrorOptions, DeriveOptions, CollectKeyedOptions,
-  SyncToStoreOptions, SyncToKeyedStoreOptions, ErrorNormalizer,
-  // history
-  StoreHistory, StoreHistoryEntry,
-  StoreDeadLetterEntry, StoreDeadLetterCommand, StoreDeadLetterMeta,
-  DeadLetterCommandResolverResult,
-  // messages
-  StoreMessage, StoreSnapshot, StoreMessageStatus,
-  UpdateStoreMessage, ClearStoreMessage, ClearAllStoreMessage,
-  StartLoadingStoreMessage, StopLoadingStoreMessage,
-  UpdateKeyedOneStoreMessage, ClearKeyedOneStoreMessage,
-  StartKeyedLoadingStoreMessage, EnsureKeyedSlotStoreMessage,
-  // channels
-  StoreMessageRecord, StoreMessageChannel,
-  StoreMessageChannelStorage, StoreMessageChannelOptions,
-  CompositeStoreMessageChannelOptions,
-  StorageStoreMessageChannelOptions,
-  BrowserStorageStoreMessageChannelOptions,
-} from 'flurryx';
+| Anchor            | What to look for                                                              |
+| ----------------- | ----------------------------------------------------------------------------- |
+| Store builder     | `Store.for<Config>().build(...)`, `provideStore(...)`, `.deriveFrom(...)`     |
+| Resource wrappers | `ResourceState<T>` (with `isRefreshing`) and `KeyedResourceData<TKey, TValue>` (`Partial<Record<TKey, ResourceState<TValue>>>`) |
+| Keyed & slot views| `store.get('KEY').for(idOrSignal)`, `store.select(key)`, `store.selectKeyed(key, idOrSignal)` |
+| Cache invalidation| `store.invalidateCacheFor(key, id?)`, `store.onCacheInvalidate(key, cb)`      |
+| Functional loaders| `createLoader(...)` and `createKeyedLoader(...)`                              |
+| Optimistic API    | `optimisticUpdate(...)` and `optimisticKeyedUpdate(...)`                      |
+| Rx operators      | `syncToStore` and `syncToKeyedStore`                                          |
+| Legacy decorators | `@SkipIfCached` and `@Loading` (only when codebase already uses decorators)   |
+| DevTools          | `@flurryx/devtools` (`createStoreDevtools`, `connectReduxDevTools`)           |
 
-// HTTP-only — pulls @angular/common/http
-import { httpErrorNormalizer } from 'flurryx/http';
-```
+If one or more anchors are missing:
 
-Prefer `flurryx`. Use `flurryx/http` only for `httpErrorNormalizer`. Avoid direct `@flurryx/core | @flurryx/store | @flurryx/rx` unless host already depends.
+- Do not invent new flurryx APIs
+- Prefer confirmed imports from `flurryx`, `flurryx/http`, and `@flurryx/devtools`
+- Call out the mismatch clearly in the final message
 
 ## Hard Rules
 
-- Never `any`
-- Components read signals only. Facade/service owns subscriptions + writes
-- Prefer `Store.for<Config>().build()` interface builder
-- `UPPER_SNAKE_CASE` keys: `LIST`, `DETAIL`, `ITEMS`
-- `@SkipIfCached` outermost, `@Loading` directly beneath
-- Use `@SkipIfCached` only if cache hits are intended; else omit
-- Keyed resources -> `syncToKeyedStore`, not hand-rolled `Record` updates
-- Don't subclass `BaseStore` directly
-- Don't call component methods in templates -> use `computed`
+- Never use `any`
+- Never let components subscribe to flurryx loading flows; components read signals, facades/services own writes and subscriptions
+- Prefer the interface-based builder: `Store.for<Config>().build()`
+- Use `UPPER_SNAKE_CASE` store keys such as `TASKS`, `TASK_DETAIL`, `TASK_CREATION`
+- **Prefer `createLoader` / `createKeyedLoader`** over `@SkipIfCached` + `@Loading` for new code (zero `experimentalDecorators`, built-in `strategy: 'switch'` race-condition cancellation, SWR `isRefreshing`, and safe error handling)
+- If using legacy `@SkipIfCached` / `@Loading`, keep `@SkipIfCached` outermost and `@Loading` directly beneath it, and only apply `@SkipIfCached` when the resource is intentionally cacheable
+- Prefer `store.select(key)` and `store.selectKeyed(key, idOrSignal)` over writing repetitive `computed()` boilerplate in components
+- Use `syncToKeyedStore` or `createKeyedLoader` for keyed resources instead of hand-rolled `Record` updates
+- In SSR applications (`@angular/ssr`), use `provideStoreRegistry()` + `inject(STORE_REGISTRY).clearAll()` instead of global `clearAllStores()` to isolate concurrent requests
+- Prefer importing application-facing APIs from `flurryx`; use `flurryx/http` only for `httpErrorNormalizer` and `@flurryx/devtools` for inspector / Redux DevTools integration
+- Never subclass `BaseStore` directly unless the codebase already has an established custom-store pattern
 
-## Core Flow
+## Architecture Overview
 
-```
-Observable -> syncToStore / syncToKeyedStore -> Store signal -> Template
-```
-
-## ResourceState<T>
-
-Every slot wraps `ResourceState<T>`:
-
-```ts
-interface ResourceState<T> {
-  isLoading?: boolean;
-  data?: T;
-  status?: 'Success' | 'Error';
-  errors?: Array<{ code: string; message: string }>;
-}
+```text
+UI layer (signals/views) --> flurryx orchestration layer (facade/service) --> async/data layer
 ```
 
-Lifecycle: idle -> loading -> Success | Error.
+- flurryx is architecture-agnostic and does not require Clean Architecture, hexagonal layering, or a specific folder structure
+- Match the host application's existing architecture (facades, plain Angular services, or Clean Architecture ports/adapters)
 
-## KeyedResourceData
+## Import Conventions
 
-Per-entity cache:
-
-```ts
-type KeyedResourceData<TKey extends string | number, TValue> =
-  Partial<Record<TKey, ResourceState<TValue>>>;
+```typescript
+import {
+  Store,
+  provideStore,
+  STORE_REGISTRY,
+  provideStoreRegistry,
+  createLoader,
+  createKeyedLoader,
+  optimisticUpdate,
+  optimisticKeyedUpdate,
+  syncToStore,
+  syncToKeyedStore,
+  selectResource,
+  selectKeyed,
+  immutable,
+} from "flurryx";
+import type { KeyedResourceData, ResourceState } from "flurryx";
+import { httpErrorNormalizer } from "flurryx/http";
+import { connectReduxDevTools, createStoreDevtools } from "@flurryx/devtools";
 ```
 
-Helpers:
-- `createKeyedResourceData<TKey, TValue>()` -> `{}`
-- `isKeyedResourceData(val)` -> type guard
-- `isAnyKeyLoading(data)` -> bool
+## Primary Patterns
 
-## Store Builder
+### Store Definition (Root, Scoped, Hydrated, Bounded)
 
-### Interface form (preferred)
+Prefer the interface-based builder for new code:
 
-```ts
+```typescript
+import { Store, createLocalStorageStoreMessageChannel } from "flurryx";
+
 interface ProductStoreConfig {
   LIST: Product[];
-  DETAIL: Product;
-  ITEMS: KeyedResourceData<string, Item>;
+  DETAIL: KeyedResourceData<string, Product>;
 }
 
-export const ProductStore = Store.for<ProductStoreConfig>().build();
+export const ProductStore = Store.for<ProductStoreConfig>().build({
+  maxHistory: 50,
+});
+
+// High-frequency streaming store (0 snapshots & 0 acknowledged message records)
+export const StreamStore = Store.for<StreamConfig>().build({
+  historyLimit: 0,
+});
+// Wrap immutable/never-mutated payloads with `immutable(value)` to deep-freeze
+// and share them by reference (O(1) zero-copy) across updates and snapshots:
+store.updateKeyedOne("MESSAGES", id, immutable(rows));
 ```
 
-Naming: `<Feature>StoreConfig` + `<Feature>Store`. Slots are raw types; flurryx wraps in `ResourceState<T>`.
+**Component/Route-scoped store (`providedIn: null`)**:
 
-### Enum-constrained form
+```typescript
+export const CheckoutStore = Store.for<CheckoutConfig>().build({
+  providedIn: null,
+});
 
-```ts
-const Keys = { LIST: 'LIST', DETAIL: 'DETAIL' } as const;
-export const ProductStore = Store.for(Keys)
-  .resource('LIST').as<Product[]>()
-  .resource('DETAIL').as<Product>()
-  .build();
-```
-
-`.build()` only callable when all enum keys defined.
-
-### Fluent form
-
-```ts
-export const ProductStore = Store
-  .resource('LIST').as<Product[]>()
-  .resource('DETAIL').as<Product>()
-  .build();
-```
-
-### Builder methods (all forms)
-
-- `.mirror(sourceToken, sourceKey, targetKey?)` -> 1:1 cross-store mirror
-- `.mirrorSelf(sourceKey, targetKey)` -> alias inside same store; keys must differ
-- `.derive(sourceToken, sourceKey, targetKey?, { mapData })` -> map source data into target slot
-- `.deriveSelf(sourceKey, targetKey, { mapData })` -> derived alias inside same store
-- `.mirrorKeyed(sourceToken, sourceKey, { extractId }, targetKey?)` -> aggregate single-entity fetches into keyed slot
-- `.build(options?: StoreOptions)` -> `InjectionToken` registered `providedIn: 'root'`
-
-`StoreOptions` extends `StoreMessageChannelOptions` -> supply `channel` to override default in-memory channel.
-
-## IStore API
-
-`store.get(key)` returns:
-- non-keyed slot -> `Signal<ResourceState<T>>`
-- keyed slot -> `KeyedStoreSignal<TData, K>` = signal + `.for(resourceKey | Signal<resourceKey>)` -> `Signal<ResourceState<TValue>>`
-
-### Writes (publish broker messages)
-
-- `update(key, partial, options?)` -> merge partial; `options.deadLetter?: StoreDeadLetterMeta`
-- `clear(key)` -> reset slot to idle
-- `clearAll()` -> reset every slot
-- `startLoading(key)` / `stopLoading(key)`
-- `updateKeyedOne(key, resourceKey, entity)` -> sets entity status `Success`, recomputes top-level isLoading
-- `clearKeyedOne(key, resourceKey)` -> remove single keyed entry
-- `startKeyedLoading(key, resourceKey)` -> mark single key loading
-
-### Cache invalidation
-
-- `invalidateCacheFor(key)` -> invalidate slot cache only (state untouched)
-- `invalidateCacheFor(key, resourceKey)` -> invalidate one keyed entry's cache
-
-### Hooks
-
-- `onUpdate(key, (next, prev) => …)` -> `() => void` cleanup
-- `onCacheInvalidate(key, ({ key, resourceKey }) => …)` -> cleanup
-- Hook errors are caught + rethrown via `queueMicrotask`/`AggregateError`
-
-### History / Replay
-
-- `replay(id | ids[])` -> re-execute persisted channel messages -> int (acked count)
-- `restoreStoreAt(index)` -> snapshot navigation (no message)
-- `restoreResource(key, index?)` -> restore single key from snapshot
-- `undo()` / `redo()` -> bool
-- `getHistory()` / `getHistory(key)` -> readonly entries
-- `getMessages()` / `getMessages(key)` -> channel records
-- `getDeadLetters()` -> dead-letter entries
-- `replayDeadLetter(id)` -> bool
-- `replayDeadLetters()` -> int (acked)
-- `replayDeadLetterCommand(id, async resolver -> { resolved, clear })` -> Promise<bool>
-- `getCurrentIndex()` -> int
-
-### Reactive signals on store
-
-- `history: Signal<readonly StoreHistoryEntry[]>`
-- `messages: Signal<readonly StoreMessageRecord[]>`
-- `currentIndex: Signal<number>`
-- `keys: Signal<readonly StoreKey[]>` (LazyStore: grows on first access)
-
-### Global
-
-- `clearAllStores()` -> calls `clearAll()` on every tracked store. Use for logout/tenant switch.
-
-## Rx Operators
-
-### syncToStore
-
-```ts
-this.api.getProducts().pipe(
-  syncToStore(this.store, 'LIST', {
-    completeOnFirstEmission: true,           // default true (take(1))
-    callbackAfterComplete: () => {},
-    errorNormalizer: defaultErrorNormalizer, // default
-    deadLetterCommand: { type: '...', payload: {} },
-  })
-).subscribe();
-```
-
-Success -> `{ data, isLoading: false, status: 'Success', errors: undefined }`.
-Error -> `{ data: undefined, isLoading: false, status: 'Error', errors: normalized }` + DLQ meta from HTTP-like errors.
-
-### syncToKeyedStore
-
-```ts
-this.api.getInvoice(id).pipe(
-  syncToKeyedStore(this.store, 'ITEMS', id, {
-    mapResponse: (r) => r.data,    // optional response unwrap
-    completeOnFirstEmission: true,
-    callbackAfterComplete: () => {},
-    errorNormalizer,
-    deadLetterCommand,
-  })
-).subscribe();
-```
-
-Bootstraps `isLoading: true` for that key on subscribe (via `defer`). Per-key Success/Error; recomputes top-level `isLoading` from remaining keys.
-
-## Decorators
-
-### @SkipIfCached
-
-```ts
-@SkipIfCached(
-  storeKey,
-  (i) => i.store,
-  returnObservable = false,
-  timeoutMs = DEFAULT_CACHE_TTL_MS,  // CACHE_NO_TIMEOUT for infinite
-)
-```
-
-Cache hit (skip) when: `status === 'Success'` OR `isLoading === true`, args match (`JSON.stringify`), TTL not expired.
-Cache miss when: idle, `status === 'Error'`, expired, or args changed.
-Keyed: if first arg is `string|number` AND slot is `KeyedResourceData`, tracks cache per `resourceKey` automatically.
-`returnObservable: true` -> uses `shareReplay({ bufferSize: 1, refCount: true })` for in-flight dedup; method must return `Observable`.
-
-### @Loading
-
-```ts
-@Loading(storeKey, (i) => i.store)
-```
-
-Calls `startLoading(key)` before method. If first arg is `string|number` and store has `startKeyedLoading`, calls `startKeyedLoading(key, resourceKey)` instead.
-
-### Composition
-
-`@SkipIfCached` MUST be outermost (short-circuits before loading). `@Loading` above `@SkipIfCached` -> potential infinite loading loops.
-
-## Standalone Functions
-
-### mirrorKey
-
-```ts
-mirrorKey(sourceStore, sourceKey, targetStore, targetKey?, options?: MirrorOptions)
-// MirrorOptions: { destroyRef?, direction?: 'bidirectional' | 'source-to-target' }
-// Default direction: 'bidirectional' — updates flow both ways with loop guard.
-// Set direction: 'source-to-target' for one-way mirroring.
-// returns cleanup () => void
-```
-
-### deriveKey
-
-```ts
-deriveKey(source, sourceKey, target, targetKey, {
-  mapData: (data, state) => mappedData,
-  destroyRef?,
+@Component({
+  providers: [provideStore(CheckoutStore)],
 })
-// returns cleanup. Mirrors isLoading/status/errors, maps data.
+export class CheckoutComponent {
+  readonly store = inject(CheckoutStore);
+}
 ```
 
-### collectKeyed
+**Persistent store with automatic hydration & migration**:
 
-```ts
-collectKeyed(source, sourceKey, target, targetKey?, {
-  extractId: (entity | undefined) => key | undefined,
-  destroyRef?,
-})
-// CollectKeyedOptions. Aggregates single-entity emissions into keyed cache.
-```
-
-## Message Channels
-
-Default = in-memory.
-
-```ts
-Store.for<Config>().build({
+```typescript
+export const SettingsStore = Store.for<SettingsConfig>().build({
   channel: createLocalStorageStoreMessageChannel({
-    storageKey: 'app.store',
-    serialize?,    // optional
-    deserialize?,
+    storageKey: "app.settings",
+    maxMessages: 100,
   }),
+  maxHistory: 50,
+  hydrate: {
+    version: 2,
+    migrate: (snapshot, version) => snapshot,
+  },
 });
 ```
 
-Factories:
-- `createInMemoryStoreMessageChannel<TData>()`
-- `createStorageStoreMessageChannel({ storage, storageKey, serialize?, deserialize? })` -- custom adapter; auto-evicts oldest on quota exceeded
-- `createLocalStorageStoreMessageChannel({ storageKey, ... })` -- defaults storage to `localStorage`
-- `createSessionStorageStoreMessageChannel({ storageKey, ... })` -- session-scoped
-- `createCompositeStoreMessageChannel({ channels: [primary, ...replicas] })` -- fan-out writes; primary handles reads + id allocation
+### Functional Loader Pattern (Recommended — No Decorators)
 
-`StoreMessageChannelStorage`: `getItem | setItem | removeItem`. Serializer handles `undefined`, `Date`, `Map`, `Set`, `Array`, plain objects.
+Use `createLoader` / `createKeyedLoader` for type-safe caching, Stale-While-Revalidate (`isRefreshing`), and race-condition cancellation (`strategy: 'switch' | 'exhaust' | 'merge'`):
 
-## Error Normalizers
+```typescript
+import { Injectable, inject } from "@angular/core";
+import { HttpClient } from "@angular/common/http";
+import { createLoader, createKeyedLoader } from "flurryx";
+import { httpErrorNormalizer } from "flurryx/http";
 
-`defaultErrorNormalizer(err)` checks in order:
-1. `{ error: { errors: [...] } }` -> returns inner array
-2. `{ status, message }` -> `[{ code: String(status), message }]`
-3. `Error` -> `[{ code: 'UNKNOWN', message: err.message }]`
-4. else -> `[{ code: 'UNKNOWN', message: String(err) }]`
-
-`httpErrorNormalizer` (from `flurryx/http`):
-- `HttpErrorResponse` with `error.errors` array -> as-is
-- else -> `[{ code: status, message }]`
-- non-HTTP -> fallback `UNKNOWN`
-
-## Patterns
-
-### Facade (preferred when codebase uses facades)
-
-```ts
-@Injectable()
+@Injectable({ providedIn: "root" })
 export class ProductFacade {
-  private readonly api = inject(GetProductsUseCase);
-  readonly store = inject(ProductStore);
+  private readonly http = inject(HttpClient);
+  private readonly store = inject(ProductStore);
 
-  getProducts() { return this.store.get('LIST'); }
-  getProduct(id: string) { return this.store.get('ITEMS').for(id); }
+  readonly listLoader = createLoader(
+    this.store,
+    "LIST",
+    (query = "") => this.http.get<Product[]>(`/api/products?q=${query}`),
+    {
+      cache: { staleTime: 30_000, ttl: 300_000 },
+      strategy: "switch",
+      errorNormalizer: httpErrorNormalizer,
+    }
+  );
 
-  @SkipIfCached('LIST', (i: ProductFacade) => i.store)
-  @Loading('LIST', (i: ProductFacade) => i.store)
-  loadProducts() {
-    this.api.execute().pipe(syncToStore(this.store, 'LIST')).subscribe();
-  }
-
-  @SkipIfCached('ITEMS', (i: ProductFacade) => i.store)
-  @Loading('ITEMS', (i: ProductFacade) => i.store)
-  loadProduct(id: string) {
-    this.api.byId(id).pipe(syncToKeyedStore(this.store, 'ITEMS', id)).subscribe();
-  }
+  readonly detailLoader = createKeyedLoader(
+    this.store,
+    "DETAIL",
+    (id: string) => this.http.get<Product>(`/api/products/${id}`),
+    {
+      cache: { staleTime: 30_000, ttl: 300_000 },
+      strategy: "switch",
+      errorNormalizer: httpErrorNormalizer,
+    }
+  );
 }
 ```
 
-`store` MUST be public + readonly so decorator getters can reach it.
+- `listLoader.load(query)` respects `staleTime` (SWR background refresh via `isRefreshing: true`) and `ttl`
+- `listLoader.refresh(query)` forces a background revalidation while keeping existing data visible
+- `listLoader.cancel()` aborts in-flight work; `listLoader.invalidate()` clears cache + slot
+- `listLoader.view` exposes `{ state, data, isLoading, isRefreshing, isSuccess, isError, status, errors }`
+- `detailLoader.select(idOrSignal)` exposes a fine-grained per-entity view (`{ entity, isLoading, isRefreshing, isSuccess, isError, status, errors }`)
 
-### Service-led (when no facade layer)
+### Component Pattern (Fine-Grained Selectors)
 
-Same shape, `@Injectable({ providedIn: 'root' })` service holds `store`.
+```typescript
+import { Component, inject, input } from "@angular/core";
 
-### Component
-
-```ts
 @Component({
   template: `
-    @if (state().isLoading) { <app-spinner/> }
-    @for (p of products(); track p.id) { ... }
+    @if (products.isLoading()) { <app-spinner /> }
+    @if (products.isRefreshing()) { <app-refresh-badge /> }
+    @if (products.isError()) { <app-errors [errors]="products.errors()" /> }
+    @for (item of products.data() ?? []; track item.id) {
+      <product-card [product]="item" />
+    }
   `,
 })
 export class ProductListComponent {
   private readonly facade = inject(ProductFacade);
-  readonly state = this.facade.getProducts();
-  readonly products = computed(() => this.state().data ?? []);
+  readonly products = this.facade.listLoader.view;
 
-  constructor() { this.facade.loadProducts(); }
+  constructor() {
+    this.facade.listLoader.load();
+  }
 }
 ```
 
-Read `state().data | isLoading | status | errors`. Use `computed()` for derived UI.
+For keyed entities, use either `detailLoader.select(idOrSignal)` / `store.selectKeyed(key, idOrSignal)` or the keyed signal accessor `store.get('DETAIL').for(idOrSignal)` (which returns `Signal<ResourceState<TValue>>` directly and is pure/NG0600-safe inside Angular `computed()`):
 
-### Keyed reads in component
-
-```ts
-readonly id = input.required<string>();
-readonly invoiceState = computed(() => this.facade.store.get('ITEMS').for(this.id())());
-```
-
-`.for(idOrSignal)` is `computed`-safe and supports raw or signal keys. Snapshot reads `state().data?.[id]` still work.
-
-### Mirroring at builder level
-
-```ts
-export const SessionStore = Store.for<SessionStoreConfig>()
-  .mirror(CustomerStore, 'CUSTOMERS')
-  .mirrorSelf('CUSTOMER_DETAILS', 'CUSTOMER_SNAPSHOT')
-  .derive(OrdersStore, 'TOTAL', { mapData: (data) => formatTotal(data) })
-  .mirrorKeyed(InvoiceStore, 'DETAIL', { extractId: (inv) => inv?.id }, 'INVOICES')
-  .build();
-```
-
-Mirrors propagate `update` + `onCacheInvalidate`. Self-mirror with same source/target throws.
-
-## Lifecycle / Resets
-
-- `store.clear('LIST')` -> single slot
-- `store.clearKeyedOne('ITEMS', id)` -> one entry; also evicts that key's `@SkipIfCached` entries
-- `store.invalidateCacheFor('ITEMS', id)` -> invalidate cache only, keep state
-- `store.clearAll()` -> all slots in this store
-- `clearAllStores()` -> every flurryx store (logout/tenant switch)
-- `cloneValue(v)` -> deep clone (Date/Map/Set/Array/plain). Class instances with constructor side-effects don't survive
-- `createSnapshotRestorePatch(current, snapshot)` -> partial patch to restore
-
-## Replay & Dead Letters
-
-```ts
-store.undo();  store.redo();
-store.restoreStoreAt(0);          // snapshot nav, no broker
-store.restoreResource('LIST', 5); // single-key restore
-store.replay(12);                 // re-publish via broker
-store.replay([12, 13, 14]);
-store.replayDeadLetters();        // bool/int per id
-store.replayDeadLetterCommand(id, async (entry) => ({ resolved: true, clear: true }));
-```
-
-Dead letter entry: `{ id, message, attempts, error, httpStatus, httpMessage, command, failedAt }`.
-DLQ command meta on `update` -> `update(key, state, { deadLetter: { error, httpStatus?, httpMessage?, command? } })`. `syncToStore`/`syncToKeyedStore` populate this from HTTP-like errors automatically.
-
-## Stale data
-
-A stale slot is not a reason for you to delete `@SkipIfCached`, drop `CACHE_NO_TIMEOUT`, or shrink a TTL. Do that only when the task, spec, or PR description explicitly says to remove the cache, and then name the knock-on effects (callers that still expect the cached value, tests that only cover the hit). Otherwise the cache stays. The write that changes the cached data invalidates or updates that entry in the same change.
-
-Same module: `store.invalidateCacheFor('LIST')`. Keyed: `store.invalidateCacheFor('ITEMS', id)`. `clear` / `clearKeyedOne` also drop that slot's cached entries when the state itself must go. A mirror forwards `onCacheInvalidate`.
-
-Another module does not import this store. It emits a change through a root-level service. The facade that owns the cache subscribes and invalidates.
-
-```ts
-@Injectable({ providedIn: 'root' })
-export class ListChanges {
-  private readonly changed = new Subject<string>();
-  readonly changed$ = this.changed.asObservable();
-  notify(key: string): void { this.changed.next(key); }
+```typescript
+export class ProductDetailComponent {
+  private readonly facade = inject(ProductFacade);
+  readonly productId = input.required<string>();
+  // Option A: fine-grained view (entity(), isLoading(), isRefreshing(), errors())
+  readonly product = this.facade.detailLoader.select(this.productId);
+  // Option B: direct per-key ResourceState signal via .for(idOrSignal)
+  readonly productState = this.facade.store.get("DETAIL").for(this.productId);
 }
+```
 
-// writer, after the successful write
-this.changes.notify('LIST');
+### Optimistic Updates with Automatic Rollback
 
-// facade that caches LIST
-this.changes.changed$.subscribe((key) => {
-  if (key === 'LIST') this.store.invalidateCacheFor('LIST');
+Use `optimisticUpdate` / `optimisticKeyedUpdate` for instant UI feedback with isolated rollback on failure (without disturbing concurrent updates to other slots or sibling keyed entities):
+
+```typescript
+await optimisticUpdate(this.store, "LIST", {
+  optimistic: (list = []) => [...list, tempProduct],
+  request: () => this.http.post<Product>("/api/products", payload),
+  mapResponse: (saved, list) =>
+    list.map((p) => (p.id === tempProduct.id ? saved : p)),
+  errorNormalizer: httpErrorNormalizer,
+  deadLetterCommand: { type: "products.create", payload },
+});
+
+await optimisticKeyedUpdate(this.store, "DETAIL", productId, {
+  optimistic: (prev) => ({ ...prev!, price: newPrice }),
+  request: () => this.http.patch<Product>(`/api/products/${productId}`, { price: newPrice }),
+  errorNormalizer: httpErrorNormalizer,
 });
 ```
 
-Tests cover the cached hit and a refetch, or a fresh value, after that invalidation.
+### Mirroring & Multi-Source Derivation
+
+Use `.mirror()`, `.mirrorSelf()`, `.derive()`, `.deriveSelf()`, `.mirrorKeyed()`, and `.deriveFrom()` (with optional `syncInitial: true`; `DestroyRef` is auto-wired when created in an Angular injector):
+
+```typescript
+export const DashboardStore = Store.for<DashboardConfig>()
+  .deriveFrom(
+    [
+      [ProjectsStore, "SELECTED_PROJECT"],
+      [TasksStore, "TASKS"],
+    ] as const,
+    "FILTERED_TASKS",
+    {
+      mapData: ([project, tasks]) =>
+        (tasks ?? []).filter((t) => !project || t.projectId === project.id),
+      syncInitial: true,
+    }
+  )
+  .build();
+```
+
+### Legacy Decorator Pattern (Existing Codebases Only)
+
+If an existing codebase already uses `experimentalDecorators: true` with `@SkipIfCached` and `@Loading`:
+
+```typescript
+@SkipIfCached("LIST", (i: ProductFacade) => i.store)
+@Loading("LIST", (i: ProductFacade) => i.store)
+loadProducts() {
+  this.http
+    .get<Product[]>("/api/products")
+    .pipe(syncToStore(this.store, "LIST", { errorNormalizer: httpErrorNormalizer }))
+    .subscribe({ error: () => {} });
+}
+```
+
+- `@SkipIfCached` MUST be outermost, directly above `@Loading`
+- `syncToStore` and `syncToKeyedStore` enforce compile-time type matching against the target slot and complete on first emission by default (`completeOnFirstEmission: true`) even when other options are passed
+
+### SSR Isolation & Cache Invalidation
+
+- Invalidate cache **without wiping visible store state** (works with `createLoader`, `createKeyedLoader`, and `@SkipIfCached`, and propagates through `mirrorKey` / `collectKeyed`):
+  - Whole slot: `store.invalidateCacheFor("LIST")`
+  - Single keyed entity: `store.invalidateCacheFor("DETAIL", id)`
+- Clear store state:
+  - Single slot: `store.clear("LIST")`
+  - Single keyed entity: `store.clearKeyedOne("DETAIL", id)`
+  - Single store: `store.clearAll()`
+  - Browser global reset: `clearAllStores()`
+- **SSR per-request reset (recommended in `@angular/ssr`)**: provide `provideStoreRegistry()` in application/route providers and call `inject(STORE_REGISTRY).clearAll()`
+- **Mirroring**: `mirrorKey` is **bidirectional by default** (`direction: 'bidirectional'`, with loop protection); pass `{ direction: 'source-to-target' }` for one-way mirroring.
+
+### History, Replay & `@flurryx/devtools`
+
+```typescript
+store.undo();
+store.redo();
+store.restoreStoreAt(0);
+store.restoreResource("LIST", 1);
+store.replay(12);
+store.replayDeadLetters();
+```
+
+Connect to Chrome Redux DevTools Extension in 1 line (safe no-op in SSR or without extension):
+
+```typescript
+import { DestroyRef, inject } from "@angular/core";
+import { connectReduxDevTools } from "@flurryx/devtools";
+
+connectReduxDevTools(this.store, {
+  name: "ProductStore",
+  destroyRef: inject(DestroyRef),
+});
+```
+
+Or build a custom multi-store inspector with `createStoreDevtools`, `diffSnapshots`, and `exportSession` / `parseDevtoolsSession`.
 
 ## Anti-Patterns
 
-- Component subscribes to flurryx fetches
-- Component mutates store directly
-- Component injects `HttpClient` when belongs in facade/adapter
-- DTOs into presentation models when mapper exists
-- `@SkipIfCached` on always-fresh flows
-- Removing, bypassing, or shortening `@SkipIfCached`, `CACHE_NO_TIMEOUT`, or a TTL on your own to fix stale data. An explicit instruction may remove it; name the knock-on effects
-- `@Loading` outside (above) `@SkipIfCached`
-- `BehaviorSubject` where store slot would own state
-- Subclassing `BaseStore`
-- Bypassing `syncToStore` / `syncToKeyedStore` for ad-hoc loading/error plumbing
-- Calling component methods in templates (use `computed`)
+- Do not subscribe in components for flurryx-backed fetches
+- Do not mutate store state directly from components
+- Do not use `@SkipIfCached` / `@Loading` in new code when `createLoader` / `createKeyedLoader` fits cleanly
+- Do not put `@Loading` above `@SkipIfCached` when maintaining decorator-based code
+- Do not call global `clearAllStores()` inside SSR request handlers (use `inject(STORE_REGISTRY).clearAll()`)
+- Do not use `store.undo()` to implement optimistic rollback (use `optimisticUpdate` / `optimisticKeyedUpdate` so concurrent slot/key mutations are preserved)
+- Do not write 4 manual `computed()` properties per slot when `store.select()` / `store.selectKeyed()` provides them out of the box
+- Do not omit `maxHistory` / `historyLimit` / `maxMessages` on long-lived high-frequency stores (use `historyLimit: 0` + `immutable(payload)` for hot streaming stores)
 
 ## Quick Reference
 
-| Task | API |
-| --- | --- |
-| Define store | `Store.for<Config>().build()` |
-| Read slot | `store.get('LIST')` |
-| Read keyed entry | `store.get('ITEMS').for(id)` |
-| Write slot | `store.update('LIST', { data })` |
-| Write keyed entry | `store.updateKeyedOne('ITEMS', id, entity)` |
-| Sync resource | `syncToStore(store, 'LIST', opts?)` |
-| Sync keyed | `syncToKeyedStore(store, 'ITEMS', id, opts?)` |
-| Skip cache | `@SkipIfCached(key, (i)=>i.store, retObs?, ttl?)` |
-| Mark loading | `@Loading(key, (i)=>i.store)` |
-| Mirror state | `.mirror | .mirrorSelf | .mirrorKeyed | .derive | .deriveSelf` (builder) |
-| Standalone mirror | `mirrorKey | deriveKey | collectKeyed` |
-| Clear slot | `store.clear('LIST')` |
-| Clear keyed entry | `store.clearKeyedOne('ITEMS', id)` |
-| Invalidate cache | `store.invalidateCacheFor('ITEMS', id?)` |
-| Reset all stores | `clearAllStores()` |
-| History | `undo | redo | restoreStoreAt | restoreResource | replay | replayDeadLetters` |
-| Channel | `createInMemory | LocalStorage | SessionStorage | Storage | Composite ...MessageChannel` |
-| Error norm | `defaultErrorNormalizer` / `httpErrorNormalizer` (from `flurryx/http`) |
+| Task                           | Preferred API                                                        |
+| ------------------------------ | -------------------------------------------------------------------- |
+| Define a root store            | `Store.for<Config>().build({ maxHistory: 50 })` (or `{ historyLimit: 0 }` for hot streams) |
+| Zero-copy frozen payload       | `immutable(value)` — deep-freezes and skips `cloneValue()` on writes |
+| Define a scoped store          | `Store.for<Config>().build({ providedIn: null })` + `provideStore()` |
+| Hydrate from localStorage      | `.build({ channel, hydrate: true \| { version, migrate } })`         |
+| Fine-grained slot view         | `store.select('LIST')` / `selectResource(store, 'LIST')`             |
+| Fine-grained keyed view        | `store.selectKeyed('DETAIL', idOrSignal)` or `store.get('DETAIL').for(idOrSignal)` |
+| Invalidate cache (keep UI data)| `store.invalidateCacheFor('LIST')` / `store.invalidateCacheFor('DETAIL', id)` |
+| Async loader (SWR + switch)    | `createLoader(store, 'LIST', fetcher, { cache: { staleTime, ttl } })`|
+| Keyed loader (per-ID SWR)      | `createKeyedLoader(store, 'DETAIL', fetcher, { cache: ... })`        |
+| Optimistic mutation + rollback | `optimisticUpdate(...)` / `optimisticKeyedUpdate(...)`               |
+| Multi-source derivation        | `.deriveFrom([[StoreA, 'A'], [StoreB, 'B']], 'OUT', { mapData })`    |
+| SSR-safe store clearing        | `provideStoreRegistry()` + `inject(STORE_REGISTRY).clearAll()`       |
+| Chrome Redux DevTools bridge   | `connectReduxDevTools(store, { name, destroyRef })`                  |
+| Multi-store inspector & diff   | `createStoreDevtools([{ name, store }])`, `diffAt()`, `exportSession`|

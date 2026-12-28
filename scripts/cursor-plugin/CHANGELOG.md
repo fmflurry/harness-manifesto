@@ -2,6 +2,10 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.10.1] - 2026-12-28
+
+- Update the `flurryx` skill to v1.5.1 (functional SWR loaders `createLoader` / `createKeyedLoader`, optimistic updates with isolated rollback, fine-grained selectors, `.for(idOrSignal)`, `invalidateCacheFor`, bidirectional `mirrorKey`, `immutable()`, `historyLimit`, `deriveFrom`, persistent hydration/migrations, SSR-safe `STORE_REGISTRY`, and `@flurryx/devtools`).
+
 ## [0.10.0] - 2026-12-24
 
 - Capture model, reasoning, token breakdowns, tool and skill use, user turns and structured questions across session hooks and reports.
