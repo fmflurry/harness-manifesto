@@ -1,0 +1,73 @@
+{
+  "feature": {
+    "repo": "fmflurry/harness-manifesto",
+    "branch": "feat/local-ci-before-pr",
+    "pr": null
+  },
+  "prs": [],
+  "wall_ms": 1635000,
+  "active_ms": 1034000,
+  "idle_gap_min": 5,
+  "sessions": {
+    "cursor": 0,
+    "claude": 1,
+    "opencode": 0,
+    "agy": 0,
+    "codex": 0,
+    "vibe": 0
+  },
+  "tools": [
+    {
+      "name": "Bash",
+      "count": 50
+    },
+    {
+      "name": "Read",
+      "count": 22
+    },
+    {
+      "name": "Edit",
+      "count": 2
+    }
+  ],
+  "skills": [],
+  "agents": [
+    {
+      "name": "main",
+      "calls": 74
+    }
+  ],
+  "tool_failures": 0,
+  "failure_tools": [],
+  "duration_ms": {
+    "n": 72,
+    "sum": 1180665,
+    "mean": 16398,
+    "max": 600183
+  },
+  "guard_blocks": 0,
+  "guards": {},
+  "review_rounds": 0,
+  "fix_rounds": 0,
+  "tokens": null,
+  "input_tokens": null,
+  "output_tokens": null,
+  "cache_read_tokens": null,
+  "cache_write_tokens": null,
+  "reasoning_tokens": null,
+  "user_turns": null,
+  "iterations": null,
+  "questions": 0,
+  "models": [],
+  "reasoning_efforts": [],
+  "tokens_known": 0,
+  "events": 146,
+  "first_ts": "2027-01-01T18:56:01Z",
+  "last_ts": "2027-01-01T19:23:16Z",
+  "partial": false,
+  "coverage": {
+    "collected": true,
+    "reason": null,
+    "warnings": []
+  }
+}

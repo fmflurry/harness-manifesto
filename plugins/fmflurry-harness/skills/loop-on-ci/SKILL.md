@@ -13,6 +13,10 @@ Need to watch a branch or PR and iterate on CI failures until all required check
 
 ## Workflow
 
+### 0. Skip the wait when local CI is green
+
+From the PR's checkout, run `agent-harness local-ci status`. On exit 0 the project's `ci:local` passed on this exact commit: look at the checks once (step 2), fix any that already failed, then report the local result and stop. Do not watch pending GitHub Actions checks. On any other exit, continue below.
+
 ### 1. Resolve the PR
 
 Extract metadata for the active branch:

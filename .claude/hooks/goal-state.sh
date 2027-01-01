@@ -169,3 +169,36 @@ verification_policy() {
     echo local
   fi
 }
+
+# local_ci_command <checkout>: how to run the project's own CI locally; fails when it has none.
+local_ci_command() {
+  local pm=npm
+  if [ -f "$1/package.json" ] && jq -e '.scripts["ci:local"] | strings | test("\\S")' "$1/package.json" >/dev/null 2>&1; then
+    if [ -f "$1/bun.lock" ] || [ -f "$1/bun.lockb" ]; then pm=bun
+    elif [ -f "$1/pnpm-lock.yaml" ]; then pm=pnpm
+    elif [ -f "$1/yarn.lock" ]; then pm=yarn
+    fi
+    echo "$pm run ci:local"
+  elif [ -f "$1/scripts/ci-local.sh" ]; then
+    echo "bash scripts/ci-local.sh"
+  else
+    return 1
+  fi
+}
+
+# local_ci_record <checkout> <sha>: result file of that commit, shared by every worktree of the repository.
+local_ci_record() {
+  local common
+  [[ "$2" =~ ^[0-9a-f]{40,64}$ ]] || return 1
+  common="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  common="${common%$'\r'}"
+  case "$common" in /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;; *) common="$1/$common" ;; esac
+  printf '%s/agent-harness/local-ci/%s\n' "$common" "$2"
+}
+
+# local_ci_result <checkout> <sha>: pass, fail, or nothing when ci:local never ran on that commit.
+local_ci_result() {
+  local record
+  record="$(local_ci_record "$1" "$2")" && [ -f "$record" ] || return 0
+  sed -nE 's/^result=(pass|fail)$/\1/p' "$record"
+}

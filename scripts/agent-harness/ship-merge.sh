@@ -64,7 +64,8 @@ fi
 
 problems="$(pr_problems "$pr" "$head" "$base")" || refuse "cannot query GitHub for PR #$pr"
 budget_checks="$(sed -n 's/^ci-budget: //p' <<<"$problems")"
-problems="$(grep -v '^ci-budget: ' <<<"$problems" || true)"
+local_checks="$(sed -n 's/^ci-local: //p' <<<"$problems")"
+problems="$(grep -vE '^ci-(budget|local): ' <<<"$problems" || true)"
 [ -z "$problems" ] || refuse "$(tr '\n' ';' <<<"$problems")"
 # A job GitHub refused to start for budget tested nothing. The owner trusts the local verification instead, and the
 # passing code and security reviews the goal recorded for this exact head are its proof.
@@ -74,6 +75,8 @@ if [ -n "$budget_checks" ]; then
     || refuse "GitHub Actions did not start $budget_checks (account out of budget), and the goal records no passing code and security review of head ${head:0:8}; verify locally, then record both reviews"
   echo "ship-merge: CI did not run: GitHub Actions refused $budget_checks (account out of budget). Merging on the local verification and reviews of ${head:0:8}." >&2
 fi
+[ -z "$local_checks" ] \
+  || echo "ship-merge: not waiting for GitHub Actions ($local_checks): ci:local is green on ${head:0:8}." >&2
 
 merge_rc=0
 method="$(resolve_merge_method "${method:-$(cfg_get '.mergeMethod // empty')}")" || exit 1
@@ -100,6 +103,12 @@ if [ -n "$budget_checks" ]; then
   gh_cmd pr comment "$pr" --body "$notice" >/dev/null 2>&1 || echo "ship-merge: could not post the CI budget notice on PR #$pr" >&2
   goal_update --arg c "$budget_checks" '.ci_budget = $c' || true
   kpi_emit ship ci_budget=skipped "pr=$pr"
+fi
+if [ -n "$local_checks" ]; then
+  notice="**Merged on local CI.** The project's \`ci:local\` passed on ${head:0:8}, so the merge did not wait for GitHub Actions: \`$local_checks\`. If one of them fails later, fix it on $base."
+  gh_cmd pr comment "$pr" --body "$notice" >/dev/null 2>&1 || echo "ship-merge: could not post the local CI notice on PR #$pr" >&2
+  goal_update --arg c "$local_checks" '.ci_local = $c' || true
+  kpi_emit ship ci_local=pass "pr=$pr"
 fi
 
 bash -p "$HARNESS_DIR/ado-state.sh" merged "$branch" "$(jq -r '.body // ""' <<<"$view")" || true

@@ -281,3 +281,70 @@ test('mark refuses an unknown verdict and a vague --unverified', (t) => {
   assert.equal(run('--verdict', 'lgtm', '--base', 'master').status, 2);
   assert.equal(run('--verdict', 'approve', '--base', 'master', '--unverified', 'no').status, 2);
 });
+
+const localCi = (dir, verb) => spawnSync('bash', [path.join(repoRoot, 'scripts/agent-harness/agent-harness.sh'), 'local-ci', verb], {
+  cwd: dir, encoding: 'utf8', env: { ...env(dir), CLAUDE_PROJECT_DIR: dir },
+});
+const removeBody = (dir) => fs.rmSync(path.join(dir, 'body.md'));
+const commitFile = (dir, file, text) => {
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+  fs.writeFileSync(path.join(dir, file), text);
+  git(dir, 'add', file);
+  git(dir, 'commit', '-qm', `chore: ${file}`);
+};
+const ciLocal = (script) => JSON.stringify({ scripts: { 'ci:local': script } });
+const createPr = 'gh pr create --base master --body-file body.md';
+
+test('a project with ci:local must run it on HEAD before gh pr create', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'package.json', ciLocal('node -e 0'));
+  mark(dir, '--verdict', 'approve', '--base', 'master');
+  assert.match(hook(dir, createPr) ?? '', /agent-harness local-ci run/);
+  removeBody(dir);
+  const run = localCi(dir, 'run');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /do not wait for GitHub Actions/);
+  assert.equal(localCi(dir, 'status').status, 0);
+  writeBody(dir, '');
+  assert.equal(hook(dir, createPr), null);
+});
+
+test('a red ci:local keeps the GitHub CI wait and does not block the PR', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'package.json', ciLocal('exit 4'));
+  removeBody(dir);
+  const run = localCi(dir, 'run');
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /wait for GitHub CI/);
+  assert.equal(localCi(dir, 'status').status, 1);
+  mark(dir, '--verdict', 'approve', '--base', 'master');
+  writeBody(dir, '');
+  assert.equal(hook(dir, createPr), null);
+});
+
+test('a project without ci:local reports none', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'package.json', '{"scripts":{"test":"node -e 0"}}');
+  for (const verb of ['run', 'status']) assert.equal(localCi(dir, verb).status, 3);
+});
+
+test('scripts/ci-local.sh is the equivalent outside package.json', (t) => {
+  const dir = makeRepo(t);
+  removeBody(dir);
+  commitFile(dir, 'scripts/ci-local.sh', 'echo shell-ci-ran\n');
+  const run = localCi(dir, 'run');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /shell-ci-ran/);
+});
+
+test('local-ci refuses uncommitted files and distrusts a script that edits tracked ones', (t) => {
+  const dir = makeRepo(t);
+  commitFile(dir, 'scripts/ci-local.sh', 'echo fixed > a.txt\n');
+  const dirty = localCi(dir, 'run');
+  assert.equal(dirty.status, 2);
+  assert.match(dirty.stderr, /body\.md/);
+  removeBody(dir);
+  const run = localCi(dir, 'run');
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /changed tracked files/);
+});

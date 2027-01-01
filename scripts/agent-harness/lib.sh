@@ -431,9 +431,10 @@ local_reviews_pass() {
 
 # pr_problems <pr> <head-sha> <base>: one line per unmet rail; empty output means all green.
 # A "ci-budget: <checks>" line names checks GitHub Actions refused to start for budget; ship-merge accepts them
-# only on passing local reviews of the head. Returns 2 when GitHub cannot be queried.
+# only on passing local reviews of the head. A "ci-local: <checks>" line names GitHub Actions checks that have not
+# finished and that a green ci:local on this head replaces; it is informational. Returns 2 when GitHub cannot be queried.
 pr_problems() {
-  local pr="$1" head="$2" base="$3" repo runs statuses threads bad review behind name rs who budget
+  local pr="$1" head="$2" base="$3" repo runs statuses threads bad review behind name rs who budget waived="[]" local_ci="" missing=""
   repo="$(gh_repo_name)" || return 2
 
   runs="$(gh_cmd api "repos/$repo/commits/$head/check-runs" --paginate --jq '.check_runs[]' | jq -s .)" || return 2
@@ -457,7 +458,20 @@ pr_problems() {
       | unique | join(", ")' <<<"$all")"
     [ -z "$masked" ] || echo "checks failing or pending: $masked (failed on this head before Actions ran out of budget)"
   fi
-  bad="$(jq -r --argjson skip "$budget" '[.[] | select((.id | IN($skip[])) | not)
+  if [ "$policy" = local ] && [ "$(local_ci_result "$PWD" "$head")" = pass ]; then
+    local_ci=1
+    waived="$(jq -c '[.[] | select(.app.slug == "github-actions" and (.status | IN("queued", "in_progress", "pending", "requested"))) | .name] | unique' <<<"$runs")"
+    if [ "$waived" != "[]" ]; then
+      # A pending rerun must not hide a failure this head already had.
+      local earlier
+      earlier="$(gh_cmd api "repos/$repo/commits/$head/check-runs?filter=all" --paginate --jq '.check_runs[]' | jq -s .)" || return 2
+      earlier="$(jq -r --argjson names "$waived" '[.[] | select((.name | IN($names[])) and .status == "completed"
+        and (.conclusion | IN("failure", "timed_out"))) | .name | gsub("[\\r\\n]"; " ")] | unique | join(", ")' <<<"$earlier")"
+      [ -z "$earlier" ] || echo "checks failing or pending: $earlier (failed on this head before the pending rerun)"
+    fi
+  fi
+  bad="$(jq -r --argjson skip "$budget" --argjson waived "$waived" '[.[] | select((.id | IN($skip[])) | not)
+    | select((.app.slug == "github-actions" and (.name | IN($waived[])) and (.status | IN("queued", "in_progress", "pending", "requested"))) | not)
     | select(.status != "completed" or (.conclusion | IN("success", "skipped", "neutral") | not)) | .name | gsub("[\\r\\n]"; " ")]
     | unique | join(", ")' <<<"$runs")"
   [ -z "$bad" ] || echo "checks failing or pending: $bad"
@@ -465,11 +479,19 @@ pr_problems() {
     [ -n "$name" ] || continue
     jq -e --arg n "$name" --arg policy "$policy" --argjson skip "$budget" 'any(.[]; .name == $n and ((.id | IN($skip[]))
       or (.status == "completed" and (.conclusion == "success" or ($policy == "local" and (.conclusion | IN("skipped", "neutral")))))))' \
-      <<<"$runs" >/dev/null || echo "required check '$name' missing or not passing"
+      <<<"$runs" >/dev/null && continue
+    if [ -n "$local_ci" ] && jq -e --arg n "$name" --argjson waived "$waived" 'all(.[]; .name != $n) or ($n | IN($waived[]))' <<<"$runs" >/dev/null; then
+      missing="$missing$name"$'\n'
+    else
+      echo "required check '$name' missing or not passing"
+    fi
   done <<<"$(cfg_get '(.requiredChecks // [])[]')"
   name="$(jq -r --argjson skip "$budget" '[.[] | select(.id | IN($skip[])) | .name | gsub("[\\r\\n`]"; " ")]
     | unique | join(", ")' <<<"$runs")"
   [ -z "$name" ] || echo "ci-budget: $name"
+  name="$(jq -r --arg missing "$missing" '. + ($missing | split("\n") | map(select(. != ""))) | map(gsub("[\\r\\n`]"; " "))
+    | unique | join(", ")' <<<"$waived")"
+  [ -z "$name" ] || echo "ci-local: $name"
 
   rs="$(cfg_get '.reviewStatus // empty')"
   if [ -n "$rs" ]; then

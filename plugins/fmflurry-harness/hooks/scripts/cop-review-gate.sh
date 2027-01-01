@@ -8,6 +8,10 @@
 # Exit 0 passes, 1 fails with the reasons on stderr, 2 is a usage error. Lines starting with "warning:" never fail.
 # FMFLURRY_COP_GATE=off in the harness environment turns the gate off.
 set -f
+_src="${BASH_SOURCE[0]//\\//}"
+case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
+# shellcheck source=.claude/hooks/goal-state.sh
+[ ! -f "$_dir/goal-state.sh" ] || . "$_dir/goal-state.sh"
 
 fail() { printf '%s\n' "cop-review-gate: $1" >&2; FAILED=1; }
 warn() { printf '%s\n' "warning: cop-review-gate: $1" >&2; }
@@ -160,7 +164,7 @@ cmd_eol() {
 
 cmd_gate() {
   local dir="" host="" op="" draft=0 base="" title="" pr_head="" body cop head ref files waivers refs pr_base
-  local finding_waivers head_ref f missing
+  local finding_waivers head_ref f missing top local_ci
   while [ $# -gt 0 ]; do
     case "$1" in
       --dir) dir="${2:-}"; shift 2 ;;
@@ -227,6 +231,12 @@ cmd_gate() {
       [ -n "$(reasoned_lines 'Not verified locally' "$body")" ] \
         || fail "the PR body must say what could not be verified, on a line 'Not verified locally: <what and why>'"
     fi
+  fi
+
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"; top="${top%$'\r'}"
+  if [ -n "$top" ] && local_ci="$(local_ci_command "$top" 2>/dev/null)" \
+    && [ "$(CLAUDE_PROJECT_DIR="$top" verification_policy)" = local ] && [ -z "$(local_ci_result "$top" "$head")" ]; then
+    fail "this project has a local CI ($local_ci) that has not run on ${head:0:12}; run it before opening the PR: agent-harness local-ci run (unknown command: reinstall the harness CLI)"
   fi
 
   ref="$(resolve_base "$dir" "${pr_base:-${base:-$M_BASE}}")" || ref=""

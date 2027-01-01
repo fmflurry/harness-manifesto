@@ -58,9 +58,10 @@ In autonomous mode the run is a loop, not a checklist. It repeats until the PR m
 3. **Thorough local review** of the diff (`code-reviewer`, `security-reviewer`, the stack cop, `database-reviewer` when
    SQL changed). Record each verdict with `agent-harness goal review code|security pass|fail`.
 4. **Local fix loop.** Fix confirmed findings, re-run the checks, review again, until both verdicts pass.
-5. **Push and open the PR** (ready, not draft). The push guard denies a push or `gh pr create` without both passing
+5. **Local CI, then push and open the PR** (ready, not draft). Run `agent-harness local-ci run` on the final commit first. The push guard denies a push or `gh pr create` without both passing
    verdicts for the exact diff.
-6. **CI.** Wait for the required checks and the optional review status. Read the review threads. Failing checks go
+6. **CI.** When `agent-harness local-ci status` exits 0, do not wait for GitHub Actions. Otherwise wait for the required
+   checks. In both cases wait for the optional review status. Read the review threads. Failing checks go
    through `loop-on-ci` and `fix-ci`; comments are addressed one by one.
 7. **Merge** with `agent-harness ship-merge`, then teardown. This is the only merge path. It checks hard facts. Its
    refusal is input to the loop, not the end of the run.
@@ -135,7 +136,11 @@ The grant expires in four hours. Never renew it automatically. Respect all host 
    code and security review for the exact diff being pushed. Any change to that diff, including a rebase conflict
    resolution, needs a new review. A commit that touches only `docs/agent-reports/` does not. A commit that touches
    `docs/pr-reports/` does.
-7. **Push and open the PR.** If `git-specialist` is installed, dispatch to that agent to push the branch and open the PR, ready (not draft), with the
+7. **Local CI, then push and open the PR.** On the final commit run `agent-harness local-ci run` (in the background when it
+   is long). It runs the project's `ci:local` when there is one. Write the result under `## QA tests`
+   (`ci:local: pass on <sha>`). Exit codes are in the `git-workflow` skill, "Local CI before the PR". The PR-create hook
+   refuses a HEAD on which an existing `ci:local` never ran. A red result does not stop the PR: the CI wait then applies.
+   If `git-specialist` is installed, dispatch to that agent to push the branch and open the PR, ready (not draft), with the
    body sections `## Content`, `## QA tests`, `## Locked decisions`, `## Non-blocking follow-ups`, and `## Visual report`.
    Put every assumption under `## Locked decisions`. Run `agent-harness pr-report-check --body-file` on the body file.
    Exception to "ready": when the change could not be built or run locally, mark it with
@@ -148,11 +153,13 @@ The grant expires in four hours. Never renew it automatically. Respect all host 
    `ship-merge` does not read it.
 8. **Re-review before every later push.** The review gate applies to each push after the PR exists. Every CI or comment
    fix is: fix locally, re-run the local checks, review the new diff locally (the reviewers may review only
-   `git diff <last-reviewed-sha>..HEAD`) and record `agent-harness goal review code|security pass`, then push, then CI
-   again, then retry `ship-merge`. The report commit (stage 11) is exempt: it changes only `docs/agent-reports/`.
+   `git diff <last-reviewed-sha>..HEAD`) and record `agent-harness goal review code|security pass`, then run
+   `agent-harness local-ci run` on the new commit, then push, then CI again (stage 9), then retry `ship-merge`. The report commit (stage 11) is exempt: it changes only `docs/agent-reports/`.
    Refreshing `docs/pr-reports/` is not exempt. When the diff the visual report describes has changed, refresh that
    report in the fix commit before the re-review.
-9. **Wait for CI.** `gh pr checks <n> --watch`. On a failed check, use the `loop-on-ci` skill, which routes failures
+9. **Wait for CI, unless local CI is green.** When `agent-harness local-ci status` exits 0 for the pushed head, read
+   `gh pr checks <n>` once, fix any check that already failed, and go on without waiting for GitHub Actions.
+   Otherwise `gh pr checks <n> --watch`. On a failed check, use the `loop-on-ci` skill, which routes failures
    through the `fix-ci` skill. When the repo sets `reviewStatus`, also check that status on the head. On a failure,
    fix the cause, re-review (stage 8), then push. If `git-specialist` is installed, dispatch to that agent for the push. Otherwise the main agent loads the `git-workflow` skill and pushes inline. Then `agent-harness goal sha <sha>`. Pipe the
    failing checks (`ci:<check>`) to `agent-harness goal bump` before each fix round. Exit 3 means the same failures
@@ -162,7 +169,8 @@ The grant expires in four hours. Never renew it automatically. Respect all host 
 11. **Report.** Generate the show-me HTML, render it with `agent-harness report <slug|branch> <html>` into the worktree at
     `docs/agent-reports/<yyyy-mm-dd>-<slug>.png`, commit it in the PR, and embed it in the PR body with a commit-SHA
     permalink (`blob/<sha>/...?raw=true`), so it survives branch deletion. Push, then
-    `agent-harness goal sha <sha>`, then wait for CI on the new head. Details in
+    `agent-harness goal sha <sha>`, then run
+    `agent-harness local-ci run` on the new head and apply stage 9. Details in
     [lifecycle.md](references/lifecycle.md#11-report).
 12. **Merge.** Autonomous mode: `agent-harness ship-merge <pr>`. Interactive mode: add `--confirmed` after the user
     says yes. Before the first merge attempt, read the allowed methods with

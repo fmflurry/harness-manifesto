@@ -133,6 +133,24 @@ When the task includes PR creation or inspection:
 - include a short `## Summary` section in the PR body
 - Azure DevOps defaults: reviewers = group `PIXELS`; `--draft` is not supported by `az repos pr` (ignore the flag for Azure)
 
+## Local CI before the PR
+
+When the project has a `ci:local` script in the root `package.json`, or a `scripts/ci-local.sh`, run it on the final commit before the PR opens:
+
+```bash
+agent-harness local-ci run      # run a long script in the background
+agent-harness local-ci status   # result recorded for HEAD
+```
+
+| Exit | Meaning | After the PR opens |
+|---|---|---|
+| 0 | green on this exact commit | do not wait for GitHub Actions |
+| 1 | red, or `verificationPolicy` is `ci-first` (the script is not run) | wait for GitHub CI, `loop-on-ci` and `fix-ci` as usual |
+| 2 | uncommitted files: commit or move them, then run it again | |
+| 3 | the project has no local CI | wait for GitHub CI as usual |
+
+The result belongs to one commit. Any later commit, including a report commit, needs a new run. Record it in the PR body, for example `ci:local: pass on <sha>`. Exit 0 replaces only the wait for GitHub Actions: a check that already failed still gets fixed, and review threads, the review status and checks from other apps still count.
+
 ## Output Expectations
 
 For git tasks, return:

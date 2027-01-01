@@ -145,8 +145,27 @@ A PR is opened only after a cop review of the full branch diff. This catches iss
 5. **Line endings.** `agent-harness cop-gate eol --base <base>` compares `git diff --numstat` with `git diff --ignore-cr-at-eol --numstat`. A file listed there was rewritten CRLF↔LF: restore its endings, or waive it with `Waiver: EOL <file> - <reason>`. A repository without a `.gitattributes` eol policy gets a warning.
 6. **Not verified locally.** A change that could not be built or run locally (a registry 401, a missing SDK, a service down) is opened as a draft: `gh pr create --draft`, `az repos pr create --draft true`. Its body has a line `Not verified locally: <what and why>`.
 7. **Azure DevOps references.** In a title or body, `#<n>` links a work item and `!<n>` links a pull request. Write `PR !38770`, never `PR #38770`. Work items keep `#<n>` (`AB#<n>` on GitHub).
+8. **Local CI.** Follow [Local CI before the PR](#local-ci-before-the-pr) on the final HEAD.
 
-The `pr-visual-report.sh` hook enforces steps 3 to 7 on `gh pr create` / `new` and `az repos pr create` (step 7 also on `az repos pr update`), and `agent-harness pr-report-check` runs the same checks except the draft flag. A create without a base flag is checked against the remote default branch. A `block` verdict needs one waiver line per recorded finding, and each rewritten file needs its own EOL waiver line. The hook cannot tell whether a review really ran: the marker records the caller's verdict for the exact HEAD and base. It only sees `gh pr` and `az repos pr`: opening a PR through `gh api`, `az rest` or a web UI bypasses it, so never do that. `FMFLURRY_COP_GATE=off` in the harness environment turns the gate off.
+The `pr-visual-report.sh` hook enforces steps 3 to 7 on `gh pr create` / `new` and `az repos pr create` (step 7 also on `az repos pr update`), and `agent-harness pr-report-check` runs the same checks except the draft flag. Both also refuse a HEAD on which an existing local CI never ran; a red result does not block the PR. A create without a base flag is checked against the remote default branch. A `block` verdict needs one waiver line per recorded finding, and each rewritten file needs its own EOL waiver line. The hook cannot tell whether a review really ran: the marker records the caller's verdict for the exact HEAD and base. It only sees `gh pr` and `az repos pr`: opening a PR through `gh api`, `az rest` or a web UI bypasses it, so never do that. `FMFLURRY_COP_GATE=off` in the harness environment turns the gate off.
+
+## Local CI before the PR
+
+When the project has a `ci:local` script in the root `package.json`, or a `scripts/ci-local.sh`, run it on the final commit before the PR opens:
+
+```bash
+agent-harness local-ci run      # run a long script in the background
+agent-harness local-ci status   # result recorded for HEAD
+```
+
+| Exit | Meaning | After the PR opens |
+|---|---|---|
+| 0 | green on this exact commit | do not wait for GitHub Actions |
+| 1 | red, or `verificationPolicy` is `ci-first` (the script is not run) | wait for GitHub CI, `loop-on-ci` and `fix-ci` as usual |
+| 2 | uncommitted files: commit or move them, then run it again | |
+| 3 | the project has no local CI | wait for GitHub CI as usual |
+
+The result belongs to one commit. Any later commit, including a report commit, needs a new run. Record it in the PR body, for example `ci:local: pass on <sha>`. Exit 0 replaces only the wait for GitHub Actions: a check that already failed still gets fixed, and review threads, the review status and checks from other apps still count.
 
 ## Output Expectations
 
