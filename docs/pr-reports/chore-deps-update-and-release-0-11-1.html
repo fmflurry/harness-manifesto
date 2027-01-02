@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dependencies and version 0.11.1</title>
+<style>
+  :root { --bg:#FAF6EE; --card:#FFFDF8; --ink:#2B2620; --muted:#6B6257; --line:#E4DCCD; --ok:#3F7D4E; --accent:#8A5A2B; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 Georgia,"Iowan Old Style","Times New Roman",serif; }
+  main { max-width:1040px; margin:0 auto; padding:32px 24px; }
+  h1 { margin:0 0 4px; font-size:30px; } h2 { font-size:19px; margin:0 0 10px; }
+  p { margin:0 0 10px; } .sub { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-top:18px; }
+  .flow { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  .box { border:1px solid var(--line); border-top:4px solid var(--accent); border-radius:10px; padding:12px 14px; background:var(--bg); }
+  .box.ok { border-top-color:var(--ok); }
+  code { font:13px/1.4 ui-monospace,Menlo,monospace; background:#F1EADC; padding:1px 5px; border-radius:4px; }
+  table { border-collapse:collapse; width:100%; } td,th { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  @media (max-width:720px) { .flow { grid-template-columns:1fr; } }
+</style>
+</head>
+<body><main>
+<h1>Dependencies and version 0.11.1</h1>
+<p class="sub">Merging this PR publishes a release. The root <code>package.json</code> goes from <code>0.0.0</code> to <code>0.11.1</code>.</p>
+
+<section class="card">
+  <h2>What happens on merge</h2>
+  <div class="flow">
+    <div class="box"><h2>1. Push to master</h2><p><code>package.json</code> changed, so <code>release.yml</code> starts.</p></div>
+    <div class="box"><h2>2. Version compared</h2><p><code>0.0.0</code> in <code>HEAD~1</code>, <code>0.11.1</code> in <code>HEAD</code>. The tag does not exist yet.</p></div>
+    <div class="box ok"><h2>3. Release</h2><p>The workflow creates the tag and the GitHub release <code>v0.11.1</code>.</p></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Versions</h2>
+  <table>
+    <tr><th>Item</th><th>Before</th><th>After</th></tr>
+    <tr><td><code>@opencode/plugin</code></td><td>2.2.7</td><td>2.4.4</td></tr>
+    <tr><td><code>tar</code> override</td><td>8.2.2</td><td>8.2.4</td></tr>
+    <tr><td><code>glob</code> override</td><td>15.0.14</td><td>15.0.21</td></tr>
+    <tr><td><code>minimatch</code> override</td><td>11.0.26</td><td>11.0.33</td></tr>
+    <tr><td>Plugin version, <code>config.json</code></td><td>0.11.0</td><td>0.11.1</td></tr>
+    <tr><td>Root <code>package.json</code></td><td>0.0.0</td><td>0.11.1</td></tr>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Checks</h2>
+  <table>
+    <tr><td>Clean installs, npm and Bun 1.5.0</td><td>Pass</td></tr>
+    <tr><td><code>npm audit</code> and <code>bun audit</code></td><td>0 vulnerabilities</td></tr>
+    <tr><td>Strict typecheck</td><td>Pass</td></tr>
+    <tr><td>8 OpenCode plugins imported with 2.4.4, Node and Bun</td><td>Pass</td></tr>
+    <tr><td>Generated files, manifest schema, Cursor hooks</td><td>Pass, no drift</td></tr>
+    <tr><td><code>npm test</code></td><td>First group: 356 pass, 2 fail (both also fail on master), 7 skipped. Second group: 76 pass.</td></tr>
+  </table>
+  <p class="sub">Full results, including the harness suite and the comparison with master, are in the PR body.</p>
+</section>
+
+<section class="card">
+  <h2>Risk</h2>
+  <p>npm re-resolved the packages under <code>@opencode/plugin</code>, so <code>package-lock.json</code> also moves transitive packages such as <code>@aws-sdk/*</code>, <code>@smithy/*</code> and <code>redis</code> within their allowed ranges. No other direct dependency changes.</p>
+</section>
+
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/harness-manifesto  chore/deps-update-and-release-0-11-1  pr n/a. Status: complete.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">8m58s</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">8m58s (gaps over 5m excluded)</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">cursor 0, claude 1, opencode 0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">6</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr></table>
+<p style="margin:10px 0 0">Tools: Bash 34, Read 5, Write 4, Edit 1, TaskStop 1, ToolSearch 1</p>
+<p style="margin:4px 0 0">Skills: none</p>
+<p style="margin:4px 0 0">Agents: main 46</p>
+<p style="margin:4px 0 0">Failure tools: none. Durations: mean 8s, max 2m28s, n 40.</p>
+</section>
+</main></body>
+</html>

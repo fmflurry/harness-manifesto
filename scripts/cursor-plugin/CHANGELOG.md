@@ -2,6 +2,11 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.11.1] - 2027-01-02
+
+- Update `@opencode/plugin` to 2.4.4 and the `tar` (8.2.4), `glob` (15.0.21) and `minimatch` (11.0.33) overrides in both npm and Bun lockfiles.
+- Set the root `package.json` version to the plugin version, so the release workflow publishes `v0.11.1` on merge.
+
 ## [0.11.0] - 2027-01-01
 
 - Run the project's `ci:local` (or `scripts/ci-local.sh`) with `agent-harness local-ci run` before a PR opens. When it is green on the exact head, `/pr`, `/ship` and `ship-merge` do not wait for GitHub Actions. Red, absent or `ci-first`: unchanged.
