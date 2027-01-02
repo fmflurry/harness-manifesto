@@ -20,9 +20,9 @@
     "cross-spawn": "7.1.2",
     "effect": "4.1.0",
     "zod": "4.6.7",
-    "tar": "8.1.12",
-    "glob": "14.0.9",
-    "minimatch": "11.0.21"
+    "tar": "8.2.2",
+    "glob": "15.0.14",
+    "minimatch": "11.0.26"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
