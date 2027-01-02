@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local CI before the PR</title>
+<style>
+  :root { --bg:#FAF6EE; --card:#FFFDF8; --ink:#2B2620; --muted:#6B6257; --line:#E4DCCD; --ok:#3F7D4E; --no:#B0413E; --accent:#8A5A2B; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 Georgia,"Iowan Old Style","Times New Roman",serif; }
+  main { max-width:1040px; margin:0 auto; padding:32px 24px; }
+  h1 { margin:0 0 4px; font-size:30px; } h2 { font-size:19px; margin:0 0 10px; }
+  p { margin:0 0 10px; } .sub { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-top:18px; }
+  .flow { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  .box { border:1px solid var(--line); border-top:4px solid var(--accent); border-radius:10px; padding:12px 14px; background:var(--bg); }
+  .box.ok { border-top-color:var(--ok); } .box.no { border-top-color:var(--no); }
+  .step { text-align:center; font-weight:bold; padding:12px; border:2px solid var(--accent); border-radius:10px; margin-bottom:12px; }
+  code { font:13px/1.4 ui-monospace,Menlo,monospace; background:#F1EADC; padding:1px 5px; border-radius:4px; }
+  table { border-collapse:collapse; width:100%; } td,th { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  @media (max-width:720px) { .flow { grid-template-columns:1fr; } }
+</style>
+</head>
+<body><main>
+<h1>Local CI before the PR</h1>
+<p class="sub">A project's own <code>ci:local</code> runs before its PR opens. When it is green on the exact commit, the flow does not wait for GitHub Actions.</p>
+
+<section class="card">
+  <h2>Flow</h2>
+  <div class="step">Final commit → <code>agent-harness local-ci run</code> → PR opens</div>
+  <div class="flow">
+    <div class="box ok"><h2>Green (exit 0)</h2><p>No wait for GitHub Actions. <code>ship-merge</code> tolerates Actions checks that are unfinished or not created yet, and comments their names on the PR.</p></div>
+    <div class="box no"><h2>Red (exit 1)</h2><p>The PR still opens. The flow waits for GitHub CI and uses <code>loop-on-ci</code> and <code>fix-ci</code>, as before. <code>ci-first</code> projects land here too, without running the script.</p></div>
+    <div class="box"><h2>No script (exit 3)</h2><p>Nothing changes: same gates, same wait.</p></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>What still blocks a merge when local CI is green</h2>
+  <table>
+    <tr><th>Situation</th><th>Result</th></tr>
+    <tr><td>A check failed or needs action</td><td>Refused</td></tr>
+    <tr><td>A pending rerun hides an earlier failure on this head</td><td>Refused</td></tr>
+    <tr><td>A check from another app is pending</td><td>Refused</td></tr>
+    <tr><td>Green result belongs to an older commit</td><td>Refused</td></tr>
+    <tr><td>Review status, threads, behind base, protected paths</td><td>Unchanged</td></tr>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Main files</h2>
+  <table>
+    <tr><td><code>scripts/agent-harness/local-ci.sh</code></td><td>New <code>run</code> and <code>status</code> command, one record per commit</td></tr>
+    <tr><td><code>.claude/hooks/cop-review-gate.sh</code></td><td>Refuses a PR create when an existing <code>ci:local</code> never ran on HEAD</td></tr>
+    <tr><td><code>lib.sh</code>, <code>ship-merge.sh</code></td><td>Tolerate unfinished Actions checks, leave a trace on the PR and goal</td></tr>
+    <tr><td><code>ship</code>, <code>loop-on-ci</code>, <code>git-workflow</code>, <code>/pr</code></td><td>Run it first, skip the wait on exit 0</td></tr>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Risks</h2>
+  <p>A local pass can differ from CI (OS, secrets, services). Actions still runs, and a late failure shows on the PR after the merge.</p>
+  <p>A required check that has not appeared yet carries no app name, so <code>requiredChecks</code> should list only checks that <code>ci:local</code> covers.</p>
+</section>
+
+<section id="kpi-metrics" style="margin-top:28px">
+<h2 style="font-size:18px;margin:0 0 8px">Metrics</h2>
+<p style="margin:0 0 10px;color:#57534e">fmflurry/harness-manifesto  feat/local-ci-before-pr  pr n/a. Status: complete.</p>
+<table style="width:100%;border-collapse:collapse;background:#fff;border:1px solid #d6d3d1"><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Wall</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">27m15s</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Active</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">17m14s (gaps over 5m excluded)</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Sessions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">cursor 0, claude 1, opencode 0, agy 0, codex 0, vibe 0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tokens</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">n/a</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Models</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Reasoning effort</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Token breakdown</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">input N/A, output N/A, cache read N/A, cache write N/A, reasoning N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">User turns</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Model iterations</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">N/A</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Questions</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tools</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">Bash 50, Read 22, Edit 2</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Skills</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">none</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Tool failures</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Guard blocks</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Review rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr><tr><th style="text-align:left;padding:6px 10px;border-bottom:1px solid #d6d3d1">Fix rounds</th><td style="padding:6px 10px;border-bottom:1px solid #d6d3d1">0</td></tr></table>
+<p style="margin:4px 0 0">Agents: main 74</p>
+<p style="margin:4px 0 0">Failure tools: none. Durations: mean 16s, max 10m00s, n 72.</p>
+</section>
+</main></body>
+</html>

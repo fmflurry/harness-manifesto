@@ -33,6 +33,8 @@ When the project has `docs/memory` (project memory is on unless `FMFLURRY_MEMORY
 
 Before creating the PR, run the Pre-PR gate of the `git-workflow` skill: `/cop-review <base>` on the full branch diff, fix the Important findings, and record the verdict with `agent-harness cop-gate mark --verdict approve|block --base <base>`. A remaining finding is waived in a `## Cop review` section (`Waiver: <finding> - <reason>`). A change that could not be built or run locally is opened as a draft with a `Not verified locally: <what and why>` line. On Azure DevOps a pull request is `!<n>`; `#<n>` links a work item. The hook refuses a create without a fresh record for HEAD, a line-ending rewrite without an EOL waiver, a non-draft unverified change, and `PR #<n>` on Azure DevOps.
 
+Then run `agent-harness local-ci run` on the final commit. It runs the project's `ci:local` when there is one; the hook refuses a create when it exists and never ran on HEAD. Exit 0: add `ci:local: pass on <sha>` to the body and do not wait for GitHub Actions after the PR opens. Any other exit: see "Local CI before the PR" in the `git-workflow` skill.
+
 When the template file is absent, still include those sections. If a pull request already exists for the branch, update its body instead of opening a second one.
 
 For agent commits, include `## Commit provenance` in the PR body: list each commit SHA and its `Harness`, `Harness-SHA`, and `Session-Id` trailers, and update it after new commits so squash merges retain each origin. See `git-workflow` for the extraction command.

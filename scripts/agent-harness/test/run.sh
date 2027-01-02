@@ -613,6 +613,55 @@ check "ci budget: the real failure is named" grep -q 'checks failing or pending:
 fresh; budget_goal; review_head pass pass; merge 5
 check "green CI: no budget notice" bash -c '! grep -q "pr comment" "$1"' _ "$FX/gh.log"
 
+# ---- ship-merge: a green ci:local on the exact head replaces the wait for GitHub Actions
+local_ci() { ( cd "$TMP/work" && bash "$H/local-ci.sh" "$@" ) >"$FX/out" 2>&1; }
+ci_script() {
+  jq -n --arg s "$1" '{scripts:{"ci:local":$s}}' >"$TMP/work/package.json"
+  ( cd "$TMP/work" && git add package.json && git commit -qm ci ) >/dev/null 2>&1
+  HEAD_SHA="$(git -C "$TMP/work" rev-parse HEAD)"; mutate ".headRefOid=\"$HEAD_SHA\"" view.json
+}
+pending_gate() { mutate '(.[] | select(.name=="gate")) |= (.status="in_progress" | .conclusion=null)' checks.json; }
+
+fresh; budget_goal; ci_script "node -e 0"; local_ci run; rc=$?
+check "local ci: a green script exits 0" test $rc -eq 0
+pending_gate; merge 5; rc=$?
+check "local ci: merges while Actions is pending" test $rc -eq 0
+check "local ci: merged pinned to the head" grep -qx "pr merge 5 --squash --match-head-commit $HEAD_SHA" "$FX/gh.log"
+check "local ci: posts the trace on the PR" grep -q '^pr comment 5 --body .*local CI.*`gate`' "$FX/gh.log"
+check "local ci: records it on the goal" test "$(jq -r .ci_local "$test_goal")" = gate
+fresh; ci_script "node -e 0"; local_ci run; echo '[]' >"$FX/checks.json"; merge 5; rc=$?
+check "local ci: required checks Actions has not created yet do not block" test $rc -eq 0
+fresh; ci_script "node -e 0"; pending_gate; refuses "Actions pending and ci:local never ran" 5
+fresh; ci_script "exit 1"; local_ci run; rc=$?
+check "local ci: a red script exits 1" test $rc -eq 1
+pending_gate; refuses "Actions pending and ci:local red" 5
+check "local ci: a red script keeps the pending check named" grep -q 'checks failing or pending: gate' "$FX/out"
+fresh; ci_script "node -e 0"; local_ci run
+( cd "$TMP/work" && git commit -q --allow-empty -m later ); mutate ".headRefOid=\"$(git -C "$TMP/work" rev-parse HEAD)\"" view.json
+pending_gate; refuses "ci:local green on an older head" 5
+fresh; ci_script "node -e 0"; local_ci run; mutate '(.[] | select(.name=="gate") | .conclusion) = "failure"' checks.json
+refuses "ci:local green but a check failed" 5
+fresh; ci_script "node -e 0"; local_ci run; mutate '(.[] | select(.name=="gate") | .conclusion) = "action_required"' checks.json
+refuses "ci:local green but a check needs action" 5
+fresh; ci_script "node -e 0"; local_ci run; pending_gate
+jq '. + [{"name":"gate","status":"completed","conclusion":"failure","app":{"slug":"github-actions"}}]' "$FX/checks.json" >"$FX/checks_all.json"
+refuses "ci:local green but a rerun hides an earlier failure" 5
+check "local ci: the hidden failure is named" grep -q 'gate (failed on this head before the pending rerun)' "$FX/out"
+fresh; ci_script "node -e 0"; local_ci run; mutate '. + [{"name":"other","status":"queued","conclusion":null,"app":{"slug":"x"}}]' checks.json
+refuses "ci:local green but another app is pending" 5
+check "local ci: the other app is named" grep -q 'checks failing or pending: other' "$FX/out"
+fresh; ci_script "node -e 0"; local_ci run; pending_gate; mutate '.[0].state="pending"' statuses.json
+refuses "ci:local green but the review status is pending" 5
+fresh; jq '.verificationPolicy="ci-first"' "$CFG" >"$CFG.tmp" && mv "$CFG.tmp" "$CFG"
+mkdir -p "$TMP/work/.claude"; cp "$CFG" "$TMP/work/.claude/"; git -C "$TMP/work" add .claude; ci_script "node -e 0"
+local_ci run; rc=$?
+check "local ci: ci-first still asks for the GitHub wait" test $rc -eq 1
+fresh; ci_script "node -e 0"; local_ci run; jq '.verificationPolicy="ci-first"' "$CFG" >"$CFG.tmp" && mv "$CFG.tmp" "$CFG"
+pending_gate; refuses "ci-first with ci:local green and Actions pending" 5
+fresh; ci_script "node -e 0"; local_ci run; merge 5; rc=$?
+check "local ci: merges when Actions is already green" test $rc -eq 0
+check "local ci: no trace comment when Actions is already green" bash -c '! grep -q "pr comment" "$1"' _ "$FX/gh.log"
+
 # ---- ship-merge: merge method
 fresh; bash "$H/goal.sh" set g; bash "$H/goal.sh" pr 5
 echo "false true false" >"$FX/merge_settings.txt"; merge 5; rc=$?

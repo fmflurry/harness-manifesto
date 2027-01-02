@@ -127,6 +127,11 @@ review and a passing security review for the exact diff being pushed (the diff a
 
 ## 7. Push and open the PR
 
+First run the project's local CI on the final commit, from `<wt>`: `agent-harness local-ci run`. It records the result for
+that commit. Exit 0 means green, so stage 9 does not wait for GitHub Actions. Exit 1 (red or `ci-first`) and exit 3 (no
+local CI) keep the normal wait. Exit 2 means uncommitted files: keep logs and body files in `.reviews/` or outside the
+checkout.
+
 If `git-specialist` is installed, dispatch to that agent with `<wt>`, the branch name, the base (`<base>`), an English conventional-commit title, and a body file. Otherwise the main agent loads the `git-workflow` skill and runs these commands from `<wt>`:
 
 ```bash
@@ -147,7 +152,7 @@ is empty:
 <what changed and why, short>
 
 ## QA tests
-<the verification commands and their result>
+<the verification commands and their result, with `ci:local: pass|fail on <sha>` when the project has one>
 
 ## Locked decisions
 <every assumption, one bullet each>
@@ -176,21 +181,23 @@ The comment is an audit trail for a human. It is not a GitHub status. Nothing in
 
 ## 8. Re-review before every later push
 
-The gate applies to every push after the PR exists. Nothing after the push changes: CI wait, `loop-on-ci` and `fix-ci`,
+The gate applies to every push after the PR exists. Nothing after the push changes: local CI or CI wait, `loop-on-ci` and `fix-ci`,
 PR comments, the report, `agent-harness ship-merge` and teardown all stay. Every CI or comment fix is:
 
 1. Fix locally.
 2. Re-run the local checks.
 3. Review the new diff locally and record `agent-harness goal review code|security pass`. The reviewers may review
    only `git diff <last-reviewed-sha>..HEAD`.
-4. Push, then `agent-harness goal sha <sha>`.
-5. Wait for CI again, then retry `ship-merge`.
+4. Run `agent-harness local-ci run` on the new commit, push, then `agent-harness goal sha <sha>`.
+5. Apply stage 9 again, then retry `ship-merge`.
 
 The report commit (stage 11) is exempt: it changes only `docs/agent-reports/`, which the review key ignores.
 
 ## 9. CI and optional review status
 
-- Watch until every check finishes: `gh pr checks <n> --watch`.
+- When `agent-harness local-ci status` exits 0 for the pushed head, read `gh pr checks <n>` once, fix any check that
+  already failed, and do not wait for the GitHub Actions checks still running. The review status below still applies.
+- Otherwise watch until every check finishes: `gh pr checks <n> --watch`.
 - Read the `reviewStatus` status for the head SHA. Skip this when the config does not set `reviewStatus`, which is the default:
 
   ```bash
@@ -248,7 +255,7 @@ the blocked path.
    ```
 
 3. Commit the PNG (explicit path, `docs(report): ...` or the goal's type, per the git workflow skill). If `git-specialist` is installed, dispatch to that agent. Otherwise the main agent loads the `git-workflow` skill and commits inline. Push it, then `agent-harness goal sha <sha>`.
-4. Because the push changes the head, wait for CI on the new head (`gh pr checks <n> --watch`). A docs-only change may
+4. Because the push changes the head, run `agent-harness local-ci run` on it and apply stage 9. A docs-only change may
    skip some checks; that is expected, and only the required checks that ran must be green.
 5. Embed the image in the PR body with a commit-SHA permalink, where `<sha>` is the commit that holds the PNG
    (`git -C <wt> rev-parse HEAD` right after the report commit). It survives branch deletion after the merge:
@@ -277,6 +284,10 @@ agent-harness ship-merge <n> --confirmed  # interactive mode, after the user say
   without CI" notice on the PR, and sets `ci_budget` on the goal. The outcome report says so too. A refused rerun
   never hides an earlier real failure of that check on the same head. A configured `reviewStatus` is still required,
   so a review workflow that cannot run blocks the merge.
+  Under the `local` policy, a green `ci:local` on that exact head replaces GitHub Actions checks that have not finished or
+  have not appeared yet. `ship-merge` then merges, posts a "Merged on local CI" comment naming them, and sets `ci_local`
+  on the goal. A failed check, an earlier failure hidden by a rerun, and a pending check from another app still block.
+  GitHub branch protection can still refuse the merge until its own required checks pass: wait for CI then.
 - zero unresolved review threads, and fewer than 100 threads
 - the branch is up to date with `<base>` (`behind_by` is 0)
 - no changed path matches `protectedPaths`, unless `--confirmed` is passed (a human merges such a PR)

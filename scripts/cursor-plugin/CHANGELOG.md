@@ -2,6 +2,11 @@
 
 Versions of the fmflurry-harness Cursor plugin. The number lives in `scripts/cursor-plugin/config.json` and is copied into `.cursor-plugin/plugin.json` by `node scripts/build-cursor-plugin.mjs`.
 
+## [0.11.0] - 2027-01-01
+
+- Run the project's `ci:local` (or `scripts/ci-local.sh`) with `agent-harness local-ci run` before a PR opens. When it is green on the exact head, `/pr`, `/ship` and `ship-merge` do not wait for GitHub Actions. Red, absent or `ci-first`: unchanged.
+- Align the KPI version stamp with the plugin version.
+
 ## [0.10.1] - 2026-12-28
 
 - Update the `flurryx` skill to v1.5.1 (functional SWR loaders `createLoader` / `createKeyedLoader`, optimistic updates with isolated rollback, fine-grained selectors, `.for(idOrSignal)`, `invalidateCacheFor`, bidirectional `mirrorKey`, `immutable()`, `historyLimit`, `deriveFrom`, persistent hydration/migrations, SSR-safe `STORE_REGISTRY`, and `@flurryx/devtools`).

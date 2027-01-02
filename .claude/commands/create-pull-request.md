@@ -78,6 +78,8 @@ If push fails on divergence, rebase against the target then retry with `--force-
 
 Run the Pre-PR gate of the `git-workflow` skill first: `/cop-review <target>` on the full branch diff, fix the Important findings, then `agent-harness cop-gate mark --verdict approve|block --base <target>`. The hook refuses the create command without a fresh record for HEAD. A change you could not build or run locally is a draft whose body says `Not verified locally: <what and why>`.
 
+Then run `agent-harness local-ci run` on the final commit ("Local CI before the PR" in the `git-workflow` skill). It runs the project's `ci:local` when there is one.
+
 ### github
 
 ```bash
@@ -121,7 +123,7 @@ URL:    <url>
 Branch: <head> → <base>
 ```
 
-Next step: watch checks with `loop-on-ci`.
+Next step: when `agent-harness local-ci status` exits 0, report `ci:local: pass on <sha>` and do not wait for GitHub Actions. Otherwise watch checks with `loop-on-ci`.
 
 ## Safety
 

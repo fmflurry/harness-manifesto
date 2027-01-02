@@ -1,17 +1,19 @@
 #!/bin/bash -p
-# Usage: agent-harness.sh verification-policy|autonomy|goal|notify|ship-init|ship-merge|cleanup|prune-backups|prune-branches|teardown-merged-worktree|worktree-rm|report|pr-report|pr-report-check|pr-report-links|memory-lint|cop-gate|ado-state|kpi|eval|eval-create [args...]
+# Usage: agent-harness.sh verification-policy|local-ci|autonomy|goal|notify|ship-init|ship-merge|cleanup|prune-backups|prune-branches|teardown-merged-worktree|worktree-rm|report|pr-report|pr-report-check|pr-report-links|memory-lint|cop-gate|ado-state|kpi|eval|eval-create [args...]
 for _fn in $(builtin compgen -A function); do builtin unset -f "$_fn"; done
 builtin unset _fn
 builtin set -euo pipefail
 _src="${BASH_SOURCE[0]//\\//}"
 case "$_src" in */*) _dir="${_src%/*}" ;; *) _dir=. ;; esac
 dir="$(builtin cd -P "$_dir" && builtin pwd -P)"
+# local-ci runs the project's own script, which needs the caller's toolchain.
+[ "${1:-}" != local-ci ] || export AGENT_HARNESS_CALLER_PATH="$PATH"
 if [ -f "$dir/.installed" ]; then
   PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   # Node and jq can be outside the fixed CLI search path, especially on Git Bash.
   # Only use absolute locations recorded by the installer, never the caller's PATH.
   case "${1:-}" in
-    kpi|eval|pr-report-check)
+    kpi|eval|pr-report-check|local-ci)
       while IFS='=' read -r key exe; do
         case "$key" in NODE|JQ) ;; *) continue ;; esac
         if [[ "$exe" =~ ^[A-Za-z]: ]] && command -v cygpath >/dev/null; then
@@ -26,7 +28,7 @@ fi
 case "${1:-}" in
   eval-create) shift; builtin exec node "$dir/eval-create.mjs" "$@" ;;
   pr-provenance) shift; builtin exec node "$dir/pr-provenance.mjs" "$@" ;;
-  verification-policy | autonomy | goal | notify | ship-init | ship-merge | cleanup | prune-backups | prune-branches | teardown-merged-worktree | worktree-rm | report | pr-report | pr-report-check | pr-report-links | memory-lint | cop-gate | ado-state | kpi | eval)
+  verification-policy | local-ci | autonomy | goal | notify | ship-init | ship-merge | cleanup | prune-backups | prune-branches | teardown-merged-worktree | worktree-rm | report | pr-report | pr-report-check | pr-report-links | memory-lint | cop-gate | ado-state | kpi | eval)
     sub="$1"; shift
     case "$sub" in ship-init | ship-merge | cleanup | teardown-merged-worktree | worktree-rm | goal) takes_repo=1 ;; *) takes_repo="" ;; esac
     args=("$@")
@@ -57,5 +59,5 @@ case "${1:-}" in
       case "$a" in --repo | --repo=*) echo "agent-harness: --repo goes last, as --repo <absolute path>" >&2; exit 2 ;; esac
     done
     builtin exec /bin/bash -p "$dir/$sub.sh" "$@" ;;
-  *) echo "usage: agent-harness.sh verification-policy|autonomy|goal|notify|ship-init|ship-merge|cleanup|prune-backups|prune-branches|teardown-merged-worktree|worktree-rm|report|pr-report|pr-report-check|pr-report-links|memory-lint|cop-gate|ado-state|kpi|eval|eval-create [args...]" >&2; exit 2 ;;
+  *) echo "usage: agent-harness.sh verification-policy|local-ci|autonomy|goal|notify|ship-init|ship-merge|cleanup|prune-backups|prune-branches|teardown-merged-worktree|worktree-rm|report|pr-report|pr-report-check|pr-report-links|memory-lint|cop-gate|ado-state|kpi|eval|eval-create [args...]" >&2; exit 2 ;;
 esac

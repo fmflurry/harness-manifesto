@@ -1098,7 +1098,7 @@ dans `.claude/rules/common/autonomy.md` (Claude Code) et `instructions/autonomy.
 | `requiredChecks` | `[]` | noms de check-runs qui doivent conclure `success`, `skipped` ou `neutral` sur la tête |
 | `reviewStatus` | non défini (pas de rail) | optionnel. À poser seulement si le dépôt a un status check externe. Le contexte de commit status qui doit valoir `success` sur la tête |
 | `reviewStatusCreator` | non défini (tout créateur) | optionnel, utilisé avec `reviewStatus`. Login qui doit avoir publié le status |
-| `verificationPolicy` | `local` | `ci-first` exige une IC réussie sur le commit courant de la PR, même si le budget est épuisé. |
+| `verificationPolicy` | `local` | `ci-first` exige une IC réussie sur le commit courant de la PR, même si le budget est épuisé, et désactive `ci:local`. |
 | `verify` | non défini (détection verification-gate) | commandes que l'étape verify du ship lance |
 | `protectedPaths` | non défini (pas de rail) | expressions régulières optionnelles. Quand la clé est posée, une PR qui touche une correspondance exige une fusion humaine (`--confirmed`, qui demande confirmation) |
 | `mergeMethod` | non défini (première méthode autorisée par le dépôt : squash, rebase, merge) | `squash`, `rebase` ou `merge` optionnel ; remplacé par `ship-merge --method`. Une méthode que le dépôt n'autorise pas retombe sur la première autorisée |
@@ -1120,7 +1120,7 @@ pas des avis. Un refus est une entrée de la boucle : l'agent corrige la cause e
 
 - la session détient l’autorisation pour cet objectif, cette branche et cette PR, ou un humain a approuvé la fusion interactive avec `--confirmed`
 - la PR cible la branche de base et n'est pas un brouillon
-- chaque entrée de `requiredChecks` a réussi sur la tête
+- chaque entrée de `requiredChecks` a réussi sur la tête ; avec la politique `local`, un `agent-harness local-ci run` vert sur ce commit exact (script `ci:local` du projet) remplace les checks GitHub Actions pas encore terminés ou pas encore apparus, et la fusion publie un commentaire qui les nomme. Un check en échec bloque toujours
 - zéro fil de revue non résolu
 - la branche est à jour par rapport à la branche de base
 - aucun chemin modifié ne correspond à `protectedPaths`, sauf si `--confirmed` est passé (un humain fusionne alors cette PR)
@@ -1566,7 +1566,7 @@ Le skill `ship` (`skills/ship/`) gère les étapes, et le skill `autonomous` pil
 | `requiredChecks` | `[]` | noms de check-runs qui doivent conclure `success`, `skipped` ou `neutral` sur la tête |
 | `reviewStatus` | non défini (pas de garde-fou) | optionnel. À définir seulement si le repo a un status check externe. Contexte du commit status qui doit valoir `success` sur la tête |
 | `reviewStatusCreator` | non défini (tout créateur) | optionnel, utilisé avec `reviewStatus`. Login qui doit avoir publié le status |
-| `verificationPolicy` | `local` | `ci-first` exige une IC réussie sur le commit courant de la PR, même si le budget est épuisé. |
+| `verificationPolicy` | `local` | `ci-first` exige une IC réussie sur le commit courant de la PR, même si le budget est épuisé, et désactive `ci:local`. |
 | `verify` | non défini (détection verification-gate) | commandes lancées par l'étape verify du ship |
 | `protectedPaths` | non défini (pas de garde-fou) | expressions régulières optionnelles. Quand la clé est définie, une PR qui touche une correspondance nécessite une fusion humaine (`--confirmed`, qui demande confirmation) |
 | `mergeMethod` | non défini (première méthode autorisée par le dépôt : squash, rebase, merge) | `squash`, `rebase` ou `merge` optionnel ; remplacé par `ship-merge --method`. Une méthode que le dépôt n'autorise pas retombe sur la première autorisée |
@@ -1587,7 +1587,7 @@ Le skill `ship` (`skills/ship/`) gère les étapes, et le skill `autonomous` pil
 
 - le flag autonome est activé, ou `--confirmed` est passé
 - la PR cible la branche de base et n'est pas un brouillon
-- chaque entrée de `requiredChecks` a réussi sur la tête
+- chaque entrée de `requiredChecks` a réussi sur la tête ; avec la politique `local`, un `agent-harness local-ci run` vert sur ce commit exact (script `ci:local` du projet) remplace les checks GitHub Actions pas encore terminés ou pas encore apparus, et la fusion publie un commentaire qui les nomme. Un check en échec bloque toujours
 - zéro fil de revue non résolu
 - la branche est à jour par rapport à la branche de base
 - aucun chemin modifié ne correspond à `protectedPaths`, sauf si `--confirmed` est passé (un humain fusionne alors la PR)
