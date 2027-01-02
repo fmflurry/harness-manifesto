@@ -1,0 +1,75 @@
+{
+  "feature": {
+    "repo": "fmflurry/harness-manifesto",
+    "branch": "chore/deps-update-and-release-0-11-1",
+    "pr": null
+  },
+  "prs": [],
+  "wall_ms": 538000,
+  "active_ms": 538000,
+  "idle_gap_min": 5,
+  "sessions": {
+    "cursor": 0,
+    "claude": 1,
+    "opencode": 0
+  },
+  "tools": [
+    {
+      "name": "Bash",
+      "count": 34
+    },
+    {
+      "name": "Read",
+      "count": 5
+    },
+    {
+      "name": "Write",
+      "count": 4
+    },
+    {
+      "name": "Edit",
+      "count": 1
+    },
+    {
+      "name": "TaskStop",
+      "count": 1
+    },
+    {
+      "name": "ToolSearch",
+      "count": 1
+    }
+  ],
+  "skills": [],
+  "agents": [
+    {
+      "name": "main",
+      "calls": 46
+    }
+  ],
+  "tool_failures": 0,
+  "failure_tools": [],
+  "duration_ms": {
+    "n": 40,
+    "sum": 324200,
+    "mean": 8105,
+    "max": 147562
+  },
+  "guard_blocks": 6,
+  "guards": {
+    "pr-visual-report": 4,
+    "secret": 2
+  },
+  "review_rounds": 0,
+  "fix_rounds": 0,
+  "tokens": null,
+  "tokens_known": 0,
+  "events": 94,
+  "first_ts": "2027-01-02T10:51:36Z",
+  "last_ts": "2027-01-02T11:00:34Z",
+  "partial": false,
+  "coverage": {
+    "collected": true,
+    "reason": null,
+    "warnings": []
+  }
+}

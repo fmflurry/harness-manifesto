@@ -864,7 +864,7 @@ Two top-level instruction files, distinct jobs:
 
 ### Plugins & hooks
 
-The plugins are OpenCode 2 folder plugins built with `@opencode/plugin@2.2.7` (`plugins/<name>/index.ts`, `Plugin.define`). OpenCode loads every folder in `plugins/`.
+The plugins are OpenCode 2 folder plugins built with `@opencode/plugin@2.4.4` (`plugins/<name>/index.ts`, `Plugin.define`). OpenCode loads every folder in `plugins/`.
 
 - `plugins/secret-file-guard/index.ts` — hard-blocks `read`/`bash` access to secret-bearing `.env` files; `.env.example`/`.sample`/`.template` stay readable.
 - `plugins/mistral-affinity/index.ts` — attaches a stable `x-affinity` header to Mistral / Mistral-compatible provider calls for cache affinity.
@@ -1433,7 +1433,7 @@ Deux fichiers d'instructions distincts: le **`CLAUDE.md` racine** (guidelines co
 
 ### Plugins & hooks
 
-Les plugins sont des dossiers OpenCode 2 construits avec `@opencode/plugin@2.2.7` (`plugins/<nom>/index.ts`, `Plugin.define`). OpenCode charge chaque dossier de `plugins/`.
+Les plugins sont des dossiers OpenCode 2 construits avec `@opencode/plugin@2.4.4` (`plugins/<nom>/index.ts`, `Plugin.define`). OpenCode charge chaque dossier de `plugins/`.
 
 - `plugins/secret-file-guard/index.ts` — bloque l'acces `read`/`bash` aux `.env` porteurs de secret; `.env.example`/`.sample`/`.template` restent lisibles.
 - `plugins/mistral-affinity/index.ts` — header `x-affinity` stable pour l'affinite de cache Mistral.

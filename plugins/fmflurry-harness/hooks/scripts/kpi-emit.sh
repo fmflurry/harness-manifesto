@@ -24,7 +24,7 @@ if [ "${AGENT_HARNESS_TEST:-}" != "1" ] && [ "${AGENT_HARNESS_KPI_DETACHED:-}" !
   exit 0
 fi
 
-HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.11.0}"
+HARNESS_VERSION="${AGENT_HARNESS_VERSION:-0.11.1}"
 TRANSCRIPT_MAX=8388608
 # Native jq on Windows otherwise leaves CR in event names and identifiers.
 case "${OSTYPE:-}" in
